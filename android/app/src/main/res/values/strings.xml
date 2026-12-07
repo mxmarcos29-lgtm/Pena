@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Escrita</string>
+    <string name="title_activity_main">Escrita</string>
+    <string name="package_name">com.mxmarcos.escrita</string>
+    <string name="custom_url_scheme">com.mxmarcos.escrita</string>
+</resources>

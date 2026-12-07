@@ -1,0 +1,7 @@
+{
+  "appId": "com.mxmarcos.escrita",
+  "appName": "Escrita",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#F7F7F5" },
+  "ios": { "backgroundColor": "#F7F7F5", "contentInset": "never" }
+}

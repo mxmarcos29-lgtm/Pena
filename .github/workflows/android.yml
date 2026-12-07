@@ -1,0 +1,43 @@
+# Gera o APK do Android a cada atualização
+name: App Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Chave de assinatura (fixa, para o app atualizar sem desinstalar)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/escrita.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/escrita.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem a chave ANDROID_KEYSTORE_B64: o APK sai com assinatura temporária"
+          fi
+      - name: Compilar APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$ANDROID_KEYSTORE_PATH" ]; then ./gradlew assembleRelease; cp app/build/outputs/apk/release/app-release.apk ../Escrita.apk
+          else ./gradlew assembleDebug; cp app/build/outputs/apk/debug/app-debug.apk ../Escrita.apk; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: escrita-android
+          path: Escrita.apk
+          if-no-files-found: error

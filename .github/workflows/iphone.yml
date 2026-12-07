@@ -1,0 +1,28 @@
+# Compila o app de iPhone para conferir que está tudo certo.
+# Para instalar num iPhone de verdade é preciso uma conta Apple Developer (veja o README).
+name: App iPhone
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Compilar (simulador, sem assinatura)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Guardar app do simulador
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/Escrita-simulador.zip" App.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: escrita-iphone-simulador
+          path: Escrita-simulador.zip

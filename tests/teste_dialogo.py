@@ -1,0 +1,28 @@
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b=p.chromium.launch(); pg=b.new_context(viewport={'width':1440,'height':900}).new_page()
+    errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.goto('http://localhost:4173/'); pg.wait_for_timeout(2000)
+    pg.get_by_text('Meu livro').first.click(); pg.wait_for_timeout(1200)
+    pg.locator('.manuscript').click()
+    est = lambda: pg.evaluate("[...document.querySelectorAll('.manuscript p')].map(p=>p.textContent.slice(0,16)+' ['+(p.dataset.estilo||'normal')+' '+getComputedStyle(p).textIndent+']')")
+    pg.keyboard.type('Ela entrou na sala.'); pg.keyboard.press('Enter')
+    pg.keyboard.type('- Você demorou, disse ele.'); pg.keyboard.press('Enter')
+    pg.keyboard.type('Ela não respondeu.'); pg.keyboard.press('Enter')
+    pg.keyboard.type('— Eu sei.'); pg.keyboard.press('Enter')
+    pg.keyboard.type('Silêncio.')
+    pg.wait_for_timeout(400)
+    for x in est(): print(x)
+    # escolher Parágrafo numa fala
+    pg.locator('.manuscript p').nth(3).click()
+    pg.get_by_label('Estilo do parágrafo').select_option(label='Parágrafo'); pg.wait_for_timeout(300)
+    print('depois de escolher Parágrafo na 4ª:', est()[3])
+    pg.locator('.manuscript p').nth(3).click(); pg.keyboard.press('End'); pg.keyboard.type(' Ok.'); pg.wait_for_timeout(300)
+    print('continua normal ao digitar:', est()[3])
+    # menu Diálogo em parágrafo sem travessão
+    pg.locator('.manuscript p').nth(2).click()
+    pg.get_by_label('Estilo do parágrafo').select_option(label='Diálogo'); pg.wait_for_timeout(300)
+    print('Diálogo pelo menu:', est()[2])
+    pg.screenshot(path='/tmp/y1.png')
+    print('erros', errs)
+    b.close()
