@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ChapterEditor from './Editor.jsx'
 import { RightPanel } from './Panels.jsx'
-import { Library, Characters, CharacterPage, History, streakOf } from './Views.jsx'
+import { Library, Characters, CharacterPage, History } from './Views.jsx'
 import { ExportDialog, SettingsDialog } from './Export.jsx'
 import { maps, useMap, useLocal, wsReady, showExamples, createChapter, chaptersOf, moveChapter, putItem, historyByDay, today } from './lib/store.js'
 import { onSyncState, cloud } from './lib/sync.js'
-import { fmt, readingTime, TAGS, tagLabel } from './lib/text.js'
-import { Icon, Menu, Ask, Toasts } from './ui.jsx'
+import { fmt, TAGS } from './lib/text.js'
+import { Icon, Menu, Toasts, Tips, Sheet, Back, Skeleton, leave } from './ui.jsx'
 import { QuickOpen, EditorLook } from './Extras.jsx'
 import { GoalRing, GoalEditor, GoalSummary } from './Goals.jsx'
 import { LibraryColumn, FilteredList } from './Columns.jsx'
-import { Modal } from './ui.jsx'
 import { splitChapter, glueNext } from './lib/docs.js'
 
 const STATUS = { rascunho: 'Rascunho', revisao: 'Em revisão', pronto: 'Pronto' }
@@ -66,8 +65,7 @@ export default function App() {
 
   const toast = useCallback((text, action) => {
     const id = Math.random()
-    setToasts((t) => [...t.filter((x) => x.text !== text), { id, text, action }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 4500 : 3200)
+    setToasts((t) => [...t.filter((x) => x.text !== text), { id, text, action }].slice(-3))
   }, [])
 
   useEffect(() => onSyncState(setSync), [])
@@ -153,7 +151,7 @@ export default function App() {
   const glue = async (c, next) => {
     if (!editor) return
     try { await glueNext(editor, c, next) } catch (e) { toast('Não juntei: ' + e.message); return }
-    toast(`“${next.title}” foi juntado a este. Ele ficou na lixeira, e a versão anterior foi salva.`)
+    toast(`“${next.title}” foi juntado a este capítulo`)
   }
   const openCharacter = (id, o = {}) => {
     setCharId(id); setTab('personagem')
@@ -174,12 +172,15 @@ export default function App() {
     : sync.mode === 'nuvem' ? (sync.error ? 'Salvo no aparelho · nuvem fora do ar, tentando de novo' : sync.pending ? 'Sincronizando…' : sync.downloading ? `Baixando ${sync.downloading} ${sync.downloading === 1 ? 'texto' : 'textos'}…` : 'Sincronizado')
     : sync.mode === 'local' ? 'Salvo só neste aparelho' : sync.mode === 'sem-login' ? 'Entre para sincronizar' : 'Conectando…'
   const syncClass = !sync.online ? 'off' : sync.error ? 'err' : sync.mode === 'nuvem' ? (sync.pending || sync.downloading ? 'busy' : 'ok') : 'local'
+  const syncIcon = { off: 'cloud-off', err: 'cloud-err', busy: 'cloud-busy', ok: 'cloud-ok', local: 'cloud-off' }[syncClass]
 
   const three = wide && cols === 3 && view !== 'library'
+  const inBook = book && view !== 'library' && view !== 'history'
+  const goHistory = () => { setView('history'); setDrawer(false) }
   const sidebar = book && (
     <Sidebar book={book} books={books} list={list} chapter={chapter} chapters={chapters} characters={characters}
-      onChapter={openChapter} onBook={openBook} onLibrary={() => { setView('library'); setDrawer(false) }}
-      onCharacters={() => { setView('characters'); setDrawer(false) }} todayWords={todayWords} settings={settings} streak={streakOf(days)} toast={toast}
+      onChapter={openChapter} onBook={openBook} onLibrary={() => { setView('library'); setDrawer(false) }} view={view} wide={wide}
+      onCharacters={() => { setView('characters'); setDrawer(false) }} onHistory={goHistory} toast={toast}
       compact={three} keywords={keywords} preview={look.preview !== false} setPreview={(v) => setLook({ ...look, preview: v })} canEdit={!!editor} onSplit={split} onGlue={glue} />
   )
   const inEditor = view === 'editor' && book && chapter
@@ -191,28 +192,23 @@ export default function App() {
   return (
     <div className={'app' + (focusMode ? ' is-focus' : '') + (wide ? ' wide' : ' narrow')}>
       <header className="topbar">
-        {!wide && book && view !== 'library' && <button className="icon-btn" aria-label="Capítulos" onClick={() => setDrawer(true)}><Icon n="menu" /></button>}
+        {!wide && inBook && <button className="icon-btn" aria-label="Capítulos" onClick={() => setDrawer(true)}><Icon n="menu" /></button>}
         <button className="brand" onClick={() => setView('library')} aria-label="Ir para a biblioteca"><span className="logo">P</span>{wide && <span>Pena</span>}</button>
-        {wide && book && view !== 'library' && (
-          <div className="crumbs"><span>{book.title}</span>{inEditor && <><span className="slash">/</span><b>{chapter.title}</b></>}</div>
-        )}
-        {!wide && inEditor && <div className="crumbs grow center"><b>{chapter.title}</b></div>}
+        {inBook && <div className="crumbs"><span>{book.title}</span>{wide && inEditor && <><Icon n="next" s={14} /><b>{chapter.title}</b></>}</div>}
         <div className="grow" />
-        <button className={'sync ' + syncClass} title={syncLabel} onClick={() => setDialog('settings')}><span className="dot" />{wide && syncLabel}</button>
-        <button className="icon-btn" aria-label="Busca rápida" title="Buscar (Ctrl/⌘ + K)" onClick={() => setQuick(true)}><Icon n="search" /></button>
+        <button className={'sync ' + syncClass} title={syncLabel} aria-label={'Sincronização: ' + syncLabel} onClick={() => setDialog('settings')}>{wide && syncClass !== 'ok' && <span>{syncLabel}</span>}<Icon n={syncIcon} /></button>
+        <button className="icon-btn" aria-label="Busca rápida" data-tip="Buscar (Ctrl/⌘ + K)" onClick={() => setQuick(true)}><Icon n="search" /></button>
         {inEditor && <EditorLook cols={wide ? cols : null} setCols={setCols} look={look} setLook={setLook} typewriter={typewriter} setTypewriter={setTypewriter} focusMode={focusMode} setFocusMode={setFocusMode} />}
-        {inEditor && <button className={'icon-btn' + ((wide ? panelOpen : sheet) ? ' on' : '')} aria-label="Painel de ferramentas" title="Dicionário, personagem, marcações, versões" onClick={() => (wide ? setPanelOpen(!panelOpen) : setSheet(!sheet))}><Icon n="panel" /></button>}
-        <button className="icon-btn hide-narrow" aria-label="Alternar modo escuro" title="Modo escuro" onClick={() => setTheme(document.documentElement.dataset.mode === 'dark' ? 'light' : 'dark')}><Icon n={theme === 'dark' || (theme === 'auto' && document.documentElement.dataset.mode === 'dark') ? 'sun' : 'moon'} /></button>
-        <Menu label="Mais opções" icon="gear" items={[
-          { label: 'Ajustes e backup', on: () => setDialog('settings') },
-          !wide && book && view !== 'library' && { label: 'Exportar PDF', on: () => setDialog('export') },
-        ]} />
-        {book && view !== 'library' && <button className="btn primary hide-narrow" onClick={() => setDialog('export')}><Icon n="download" s={16} /> Exportar</button>}
+        {inEditor && <button className={'icon-btn' + ((wide ? panelOpen : sheet) ? ' on' : '')} aria-label="Painel de ferramentas" aria-expanded={wide ? panelOpen : sheet} data-tip="Ferramentas" onClick={() => (wide ? setPanelOpen(!panelOpen) : setSheet(!sheet))}><Icon n="panel" /></button>}
+        {!wide && inBook
+          ? <Menu label="Mais opções" items={[{ label: 'Exportar livro', on: () => setDialog('export') }, { label: 'Ajustes e backup', on: () => setDialog('settings') }]} />
+          : <button className="icon-btn" aria-label="Ajustes e backup" data-tip="Ajustes" onClick={() => setDialog('settings')}><Icon n="gear" /></button>}
+        {wide && inBook && <button className="btn primary" onClick={() => setDialog('export')}><Icon n="download" s={16} />Exportar</button>}
       </header>
 
       <div className="body">
         {three && !focusMode && <LibraryColumn books={books} chapters={chapters} keywords={keywords} bookId={bookId} filter={colFilter} setFilter={setColFilter} onBook={openBook} onLibraryView={() => setView('library')} />}
-        {wide && view !== 'library' && !focusMode && (
+        {wide && view !== 'library' && !focusMode && (sidebar || (three && colFilter)) && (
           <nav className="sidebar" aria-label="Estrutura do livro">
             {three && colFilter
               ? <FilteredList filter={colFilter} books={books} chapters={chapters} keywords={keywords} current={chapter?.id} preview={look.preview !== false}
@@ -221,33 +217,29 @@ export default function App() {
           </nav>
         )}
         {!wide && drawer && (
-          <div className="drawer-bg" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
-            <nav className="sidebar drawer" aria-label="Estrutura do livro">{sidebar}</nav>
-          </div>
+          <Sheet kind="sidebar drawer" label="Estrutura do livro" onClose={() => setDrawer(false)}>{sidebar}</Sheet>
         )}
         <main className="main">
-          {!loaded && <div className="view"><p className="muted">Abrindo seus textos…</p></div>}
-          {loaded && view === 'library' && <Library books={books} chapters={chapters} history={history} settings={settings} onOpenBook={openBook} toast={toast} needLogin={sync.mode === 'sem-login'} onLogin={() => setDialog('settings')} />}
-          {loaded && view === 'editor' && !book && <div className="view"><p className="muted">Escolha um livro na biblioteca.</p><button className="btn" onClick={() => setView('library')}>Ir para a biblioteca</button></div>}
-          {loaded && view === 'editor' && book && !chapter && <div className="view"><p className="muted">Este {book.kind} ainda não tem {book.kind === 'caderno' ? 'notas' : 'capítulos'}.</p><button className="btn primary" onClick={() => openChapter(createChapter(book.id))}>Criar o primeiro</button></div>}
+          {!loaded && <Skeleton view={view} />}
+          {loaded && view === 'library' && <Library books={books} chapters={chapters} history={history} settings={settings} onOpenBook={openBook} toast={toast} needLogin={sync.mode === 'sem-login'} onLogin={() => setDialog('settings')} onHistory={goHistory} wide={wide} />}
+          {loaded && view === 'editor' && !book && <div className="view"><p className="muted">Nenhum livro aberto.</p><button className="btn" onClick={() => setView('library')}>Escolher um livro</button></div>}
+          {loaded && view === 'editor' && book && !chapter && <div className="view"><p className="muted">Este {book.kind} ainda não tem {book.kind === 'caderno' ? 'notas' : 'capítulos'}.</p><button className="btn primary" onClick={() => openChapter(createChapter(book.id))}>{book.kind === 'caderno' ? 'Criar nota' : 'Criar capítulo'}</button></div>}
           {loaded && inEditor && (
             <ChapterEditor key={chapter.id} chapter={chapter} book={book} characters={characters} onEditor={setEditor} onStats={setStats}
               onOpenCharacter={openCharacter} focusMode={focusMode} typewriter={typewriter} jump={jump} onJumped={() => setJump(null)} toast={toast} look={look} revision={revision} />
           )}
           {loaded && view === 'characters' && book && <Characters book={book} characters={characters} chapters={chapters} onOpen={openCharPage} />}
-          {loaded && view === 'character' && book && characters[pageChar] && <CharacterPage c={characters[pageChar]} book={book} chapters={chapters} onBack={() => setView('characters')} onOpenChapter={openChapter} />}
-          {loaded && view === 'history' && <History history={history} books={books} chapters={chapters} settings={settings} />}
+          {loaded && view === 'character' && book && characters[pageChar] && <CharacterPage c={characters[pageChar]} book={book} chapters={chapters} onBack={() => setView('characters')} onOpenChapter={openChapter} toast={toast} />}
+          {loaded && view === 'history' && <History history={history} books={books} chapters={chapters} settings={settings} toast={toast} onOpenBook={openBook} onBack={wide && !book ? () => setView('library') : null} />}
         </main>
         {wide && panelOpen && !focusMode && panel}
-        {!wide && sheet && panel && <div className="sheet-bg" onMouseDown={(e) => e.target === e.currentTarget && setSheet(false)}><div className="bottom-sheet">{panel}</div></div>}
+        {!wide && sheet && panel && <Sheet kind="bottom-sheet" label="Ferramentas" onClose={() => setSheet(false)}>{panel}</Sheet>}
       </div>
 
       {inEditor && (
         <footer className="status">
-          <span><b>{fmt(stats?.words ?? chapter.words)}</b> palavras{wide ? ' no capítulo' : ''}</span>
-          {wide && <span>{fmt(stats?.chars ?? chapter.chars)} caracteres</span>}
+          <span><b>{fmt(stats?.words ?? chapter.words)}</b> {(stats?.words ?? chapter.words) === 1 ? 'palavra' : 'palavras'}{wide ? ' no capítulo' : ''}</span>
           <span><b>{fmt(bookWords)}</b> no {book.kind}</span>
-          {wide && <span>{readingTime(stats?.words ?? chapter.words)} de leitura</span>}
           <span className="grow" />
           <span>Hoje: <b>+{fmt(todayWords)}</b>{settings.dailyGoal ? ` / ${fmt(settings.dailyGoal)}` : ''}</span>
         </footer>
@@ -269,16 +261,19 @@ export default function App() {
         onChapter={(bid, cid, pos) => { setBookId(bid); openChapter(cid, pos) }}
         onCharacter={(bid, id) => { setBookId(bid); openCharPage(id) }} />}
       {focusMode && <button className="focus-exit" onClick={() => setFocusMode(false)}>Sair do modo foco</button>}
-      <Toasts list={toasts} />
+      <Toasts list={toasts} onDone={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+      <Tips />
     </div>
   )
 }
 
-function Sidebar({ compact, book, books, list: fullList, chapter, chapters, characters, onChapter, onBook, onLibrary, onCharacters, todayWords, settings, streak, toast, keywords, preview, setPreview, canEdit, onSplit, onGlue }) {
+function Sidebar({ compact, wide, view, book, books, list: fullList, chapter, chapters, characters, onChapter, onBook, onLibrary, onCharacters, onHistory, toast, keywords, preview, setPreview, canEdit, onSplit, onGlue }) {
   const [kwFilter, setKwFilter] = useState(null)
   const list = kwFilter ? fullList.filter((c) => (c.keywords || []).includes(kwFilter)) : fullList
   const usedKw = [...new Set(fullList.flatMap((c) => c.keywords || []))].map((id) => keywords[id]).filter(Boolean)
-  const [ask, setAsk] = useState(null)
+  const [renaming, setRenaming] = useState(null) // o nome é trocado na própria linha, sem abrir janela
+  const [goalOpen, setGoalOpen] = useState(false)
+  useEffect(() => { setGoalOpen(false); setRenaming(null) }, [book.id])
   const nChars = Object.values(characters).filter((c) => c.bookId === book.id && !c.deleted).length
   const tagTotals = {}
   const allTags = []
@@ -286,86 +281,99 @@ function Sidebar({ compact, book, books, list: fullList, chapter, chapters, char
     for (const [k, v] of Object.entries(c.tags || {})) tagTotals[k] = (tagTotals[k] || 0) + v
     for (const t of c.tagList || []) allTags.push({ ...t, chapterId: c.id, chapterTitle: c.title })
   }
+  const usedTags = TAGS.filter((t) => tagTotals[t.kind])
   const [tagFilter, setTagFilter] = useState(null)
   const deleted = Object.values(chapters).filter((c) => c.bookId === book.id && c.deleted)
   const others = Object.values(books).filter((b) => !b.deleted && !b.archived && b.id !== book.id)
   const unit = book.kind === 'caderno' ? 'nota' : 'capítulo'
+  const words = fullList.reduce((s, c) => s + (c.words || 0), 0)
+  const saveGoal = (goal) => { putItem(maps.books, book.id, { goal }); setGoalOpen(false) }
+  const trash = (c, wrap) => leave(wrap?.closest('.ch-row'), () => {
+    putItem(maps.chapters, c.id, { deleted: true })
+    toast(`“${c.title}” foi para a lixeira`, { label: 'Desfazer', on: () => putItem(maps.chapters, c.id, { deleted: false }) })
+  })
   return (
     <div className="side-inner">
       <div className="side-book">
-        {!compact && <button className="link-btn" onClick={onLibrary}>← Biblioteca</button>}
+        {!compact && <Back to="Biblioteca" on={onLibrary} />}
         <div className="row between">
           <div className="side-title">{book.title}</div>
-          <Menu label="Opções do livro" icon="down" items={[{ label: book.goal ? 'Editar meta do livro' : 'Definir meta do livro', on: () => setAsk({ goal: true }) }, ...others.map((b) => ({ label: 'Abrir ' + b.title, on: () => onBook(b.id) }))]} />
+          <Menu label={'Opções do ' + book.kind} icon="down" items={[{ label: book.goal ? 'Editar meta' : 'Definir meta', on: () => setGoalOpen(true) }, ...others.map((b) => ({ label: 'Abrir ' + b.title, on: () => onBook(b.id) }))]} />
         </div>
-        {book.goal && <button className="side-goal" onClick={() => setAsk({ goal: true })}><GoalSummary goal={book.goal} words={fullList.reduce((s, c) => s + (c.words || 0), 0)} /></button>}
+        {goalOpen
+          ? <GoalEditor goal={book.goal} words={words} startOpen onCancel={() => setGoalOpen(false)} onSave={saveGoal} />
+          : book.goal && <button className="side-goal" aria-label={'Meta do ' + book.kind} onClick={() => setGoalOpen(true)}><GoalSummary goal={book.goal} words={words} /></button>}
       </div>
       <div className="side-sec">
-        <div className="side-label row between"><span>{book.kind === 'caderno' ? 'Notas' : 'Manuscrito'}</span>
+        <div className="side-label row between"><span>{book.kind === 'caderno' ? 'Notas' : 'Capítulos'}</span>
           <span className="grow" />
-          <button className={'icon-btn sm' + (preview ? ' on' : '')} aria-label="Mostrar prévia do texto" title="Mostrar prévia do texto" onClick={() => setPreview(!preview)}><Icon n="list" s={15} /></button>
-          <button className="icon-btn sm" aria-label={'Novo ' + unit} title={'Novo ' + unit} onClick={() => onChapter(createChapter(book.id, book.kind === 'caderno' ? `Nota ${list.length + 1}` : undefined))}><Icon n="plus" s={16} /></button>
+          <button className={'icon-btn' + (preview ? ' on' : '')} aria-label="Mostrar prévia do texto" aria-pressed={preview} data-tip={preview ? 'Esconder prévia' : 'Mostrar prévia'} onClick={() => setPreview(!preview)}><Icon n="list" s={16} /></button>
+          <button className="icon-btn" aria-label={(unit === 'nota' ? 'Nova ' : 'Novo ') + unit} data-tip={(unit === 'nota' ? 'Nova ' : 'Novo ') + unit} onClick={() => onChapter(createChapter(book.id, book.kind === 'caderno' ? `Nota ${list.length + 1}` : undefined))}><Icon n="plus" s={16} /></button>
         </div>
         {usedKw.length > 0 && (
           <div className="chips kw-filter">
-            {usedKw.map((k) => <button key={k.id} className={'kw' + (kwFilter === k.id ? ' on' : '')} style={{ '--kw': k.color }} onClick={() => setKwFilter(kwFilter === k.id ? null : k.id)}>{k.name}</button>)}
+            {usedKw.map((k) => <button key={k.id} className={'kw' + (kwFilter === k.id ? ' on' : '')} aria-pressed={kwFilter === k.id} style={{ '--kw': k.color }} onClick={() => setKwFilter(kwFilter === k.id ? null : k.id)}>{k.name}</button>)}
           </div>
         )}
         {list.map((c, i) => (
-          <div key={c.id} className={'ch-row' + (chapter?.id === c.id ? ' on' : '') + (preview ? ' with-preview' : '')}>
-            <button className="ch-open" onClick={() => onChapter(c.id)}>
-              <span className="ch-top">
-                <span className="ch-name">{c.title}{c.status !== 'rascunho' && <span className={'st st-' + c.status}>{STATUS[c.status]}</span>}</span>
-                <span className="ch-num">{c.goal && <GoalRing goal={c.goal} words={c.words || 0} size={15} />}{fmt(c.words)}</span>
-              </span>
-              {preview && <span className="ch-prev">{c.preview || 'Vazio'}</span>}
-              {(c.keywords || []).length > 0 && <span className="ch-kws">{(c.keywords || []).map((id) => keywords[id]).filter(Boolean).map((k) => <span key={k.id} className="kw-dot" style={{ '--kw': k.color }}>{k.name}</span>)}</span>}
-            </button>
+          <div key={c.id} className={'ch-row' + (chapter?.id === c.id && view === 'editor' ? ' on' : '') + (preview ? ' with-preview' : '')}>
+            {renaming === c.id
+              ? <Rename title={c.title} onDone={(v) => { setRenaming(null); if (v) putItem(maps.chapters, c.id, { title: v }) }} />
+              : <button className="ch-open" aria-current={chapter?.id === c.id && view === 'editor' ? 'page' : undefined} onClick={() => onChapter(c.id)}>
+                  <span className="ch-top">
+                    <span className="ch-name">{c.title}</span>
+                    <span className="ch-num">{c.goal && <GoalRing goal={c.goal} words={c.words || 0} size={16} />}{fmt(c.words)}</span>
+                  </span>
+                  {STATUS[c.status] && c.status !== 'rascunho' && <span className="ch-sub">{STATUS[c.status]}</span>}
+                  {preview && c.preview && <span className="ch-prev">{c.preview}</span>}
+                  {(c.keywords || []).length > 0 && <span className="ch-kws">{(c.keywords || []).map((id) => keywords[id]).filter(Boolean).map((k) => <span key={k.id} className="kw-dot" style={{ '--kw': k.color }}>{k.name}</span>)}</span>}
+                </button>}
             <Menu label={'Opções de ' + c.title} items={[
-              { label: 'Renomear', on: () => setAsk({ rename: c }) },
+              { label: 'Renomear', on: () => setRenaming(c.id) },
               !kwFilter && i > 0 && { label: 'Mover para cima', on: () => moveChapter(book.id, c.id, -1) },
               !kwFilter && i < fullList.length - 1 && { label: 'Mover para baixo', on: () => moveChapter(book.id, c.id, 1) },
               chapter?.id === c.id && canEdit && { label: 'Dividir no cursor', on: () => onSplit(c) },
               chapter?.id === c.id && canEdit && fullList[fullList.indexOf(c) + 1] && { label: `Juntar com “${fullList[fullList.indexOf(c) + 1].title}”`, on: () => onGlue(c, fullList[fullList.indexOf(c) + 1]) },
               ...Object.entries(STATUS).filter(([k]) => k !== c.status).map(([k, l]) => ({ label: 'Marcar como ' + l.toLowerCase(), on: () => putItem(maps.chapters, c.id, { status: k }) })),
-              { label: 'Mover para a lixeira', danger: true, on: () => { putItem(maps.chapters, c.id, { deleted: true }); toast(`“${c.title}” foi para a lixeira`) } },
+              { label: 'Mover para a lixeira', danger: true, on: (wrap) => trash(c, wrap) },
             ]} />
           </div>
         ))}
       </div>
-      {book.kind === 'livro' && (
+      {wide && (
         <div className="side-sec">
-          <div className="side-label">Mundo</div>
-          <button className="side-link" onClick={onCharacters}><span>Personagens</span><span className="ch-num">{nChars}</span></button>
+          {book.kind === 'livro' && <button className={'side-link' + (view === 'characters' || view === 'character' ? ' on' : '')} onClick={onCharacters}><span className="grow">Personagens</span>{nChars > 0 && <span className="ch-num">{nChars}</span>}<Icon n="next" s={16} className="go" /></button>}
+          <button className={'side-link' + (view === 'history' ? ' on' : '')} onClick={onHistory}><span className="grow">Histórico</span><Icon n="next" s={16} className="go" /></button>
         </div>
       )}
-      <div className="side-sec">
-        <div className="side-label">Marcações {book.kind === 'caderno' ? 'do caderno' : 'do livro'}</div>
-        <div className="chips">
-          {TAGS.map((t) => <button key={t.kind} className={`pill chip-${t.kind}` + (tagFilter === t.kind ? ' on' : '')} onClick={() => setTagFilter(tagFilter === t.kind ? null : t.kind)}>{t.label} · {tagTotals[t.kind] || 0}</button>)}
-        </div>
-        {tagFilter && (
-          <div className="tag-list">
-            {allTags.filter((t) => t.kind === tagFilter).map((t, i) => (
-              <button key={i} className="tag-jump" onClick={() => onChapter(t.chapterId, t.pos)}><span className="tiny muted">{t.chapterTitle}</span><span>{t.text}</span></button>
-            ))}
-            {!allTags.some((t) => t.kind === tagFilter) && <p className="tiny muted">Nenhuma marcação “{tagLabel(tagFilter)}”.</p>}
+      {usedTags.length > 0 && (
+        <div className="side-sec">
+          <div className="side-label">Marcações</div>
+          <div className="chips">
+            {usedTags.map((t) => <button key={t.kind} className={`pill chip-${t.kind}` + (tagFilter === t.kind ? ' on' : '')} aria-pressed={tagFilter === t.kind} onClick={() => setTagFilter(tagFilter === t.kind ? null : t.kind)}>{t.label} {tagTotals[t.kind]}</button>)}
           </div>
-        )}
-      </div>
+          {tagFilter && (
+            <div className="tag-list">
+              {allTags.filter((t) => t.kind === tagFilter).map((t, i) => (
+                <button key={i} className="tag-jump" onClick={() => onChapter(t.chapterId, t.pos)}><span className="tiny muted">{t.chapterTitle}</span><span>{t.text}</span></button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {deleted.length > 0 && (
-        <details className="side-sec trash"><summary className="side-label">Lixeira · {deleted.length}</summary>
-          {deleted.map((c) => <div key={c.id} className="row between small"><span>{c.title}</span><button className="btn small" onClick={() => putItem(maps.chapters, c.id, { deleted: false })}>Restaurar</button></div>)}
+        <details className="side-sec trash"><summary>Lixeira ({deleted.length})</summary>
+          {deleted.map((c) => <div key={c.id} className="row between"><span className="clip">{c.title}</span><button className="btn small" onClick={() => putItem(maps.chapters, c.id, { deleted: false })}>Restaurar</button></div>)}
         </details>
       )}
-      <div className="grow" />
-      <div className="side-today">
-        <div className="small"><b>Hoje</b></div>
-        <div className="today-num sm">+{fmt(todayWords)} <span>palavras</span></div>
-        <div className="tiny muted">{settings.dailyGoal ? `meta ${fmt(settings.dailyGoal)} · ` : ''}{streak > 0 ? `${streak} ${streak === 1 ? 'dia' : 'dias'} seguido${streak === 1 ? '' : 's'}` : 'escreva hoje para começar a sequência'}</div>
-      </div>
-      {ask?.rename && <Ask title="Renomear" label="Título" initial={ask.rename.title} onClose={() => setAsk(null)} onOk={(v) => v.trim() && putItem(maps.chapters, ask.rename.id, { title: v.trim() })} />}
-      {ask?.goal && <Modal title={'Meta de ' + book.title} onClose={() => setAsk(null)}><GoalEditor goal={book.goal} words={fullList.reduce((s, c) => s + (c.words || 0), 0)} onSave={(goal) => { putItem(maps.books, book.id, { goal }); setAsk(null) }} /></Modal>}
     </div>
   )
+}
+
+function Rename({ title, onDone }) {
+  const [v, setV] = useState(title)
+  const over = useRef(false)
+  const end = (x) => { if (over.current) return; over.current = true; onDone(x.trim()) }
+  return <input className="ch-rename" autoFocus aria-label="Título" value={v} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} onBlur={() => end(v)}
+    onKeyDown={(e) => { if (e.key === 'Enter') end(v); if (e.key === 'Escape') { e.stopPropagation(); end('') } }} />
 }

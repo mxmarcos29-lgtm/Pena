@@ -32,7 +32,7 @@ with sync_playwright() as p:
     # markdown + 3 colunas
     pg.get_by_role('button', name='Ajustes do editor').click()
     pg.get_by_text('Mostrar marcação Markdown').click()
-    pg.get_by_role('button', name='3 colunas (como o Ulysses)').click()
+    pg.get_by_role('button', name='3 colunas').click()
     pg.get_by_role('button', name='Ajustes do editor').click(); pg.wait_for_timeout(400)
     pg.screenshot(path='/tmp/w2.png')
     pg.locator('.lib-item', has_text='Últimos 7 dias').click(); pg.wait_for_timeout(400)

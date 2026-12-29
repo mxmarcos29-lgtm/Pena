@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { lookup, matchCase } from './lib/thesaurus.js'
-import { countWords, repetitions, tagLabel, TAGS, fmt, plural, ago, readingTime } from './lib/text.js'
+import { countWords, repetitions, tagLabel, TAGS, fmt, plural, readingTime } from './lib/text.js'
 import { versionsOf, saveVersion, versionContent } from './lib/docs.js'
 import { toPlain } from './lib/texto-puro.js'
 import { maps, putItem, createCharacter, createKeyword, toggleChapterKeyword } from './lib/store.js'
-import { Icon } from './ui.jsx'
+import { Icon, Tabs, Back } from './ui.jsx'
 import { GoalEditor } from './Goals.jsx'
 import { KIND_LABEL } from './lib/revisao.js'
 
@@ -12,11 +12,11 @@ export function RightPanel({ tab, setTab, editor, stats, chapter, book, characte
   const tabs = [['geral', 'Geral', 'chart'], ['sinonimos', 'Dicionário', 'book'], ['personagem', 'Fichas', 'user'], ['marcacoes', 'Marcações', 'tag'], ['revisao', 'Revisão', 'check'], ['versoes', 'Versões', 'clock']]
   return (
     <aside className="rpanel" aria-label="Ferramentas">
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, l, ic]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon n={ic} s={16} /><span>{l}</span></button>)}
-        {onClose && <button className="icon-btn close-sheet" aria-label="Fechar painel" onClick={onClose}><Icon n="x" /></button>}
+      <div className="tabs-bar">
+        <Tabs label="Ferramentas" value={tab} options={tabs} onChange={setTab} />
+        {onClose && <button className="icon-btn" aria-label="Fechar painel" onClick={onClose}><Icon n="x" /></button>}
       </div>
-      <div className="rpanel-body">
+      <div className="rpanel-body" role="tabpanel" aria-label={tabs.find(([k]) => k === tab)?.[1]}>
         {tab === 'geral' && chapter && <Overview editor={editor} stats={stats} chapter={chapter} keywords={keywords} />}
         {tab === 'sinonimos' && <Synonyms editor={editor} stats={stats} />}
         {tab === 'personagem' && <CharacterPanel editor={editor} book={book} characters={characters} charId={charId} setCharId={setCharId} toast={toast} onOpenPage={onOpenCharacterPage} />}
@@ -34,25 +34,30 @@ function Overview({ editor, stats, chapter, keywords }) {
   const rows = [
     ['Palavras', fmt(w)],
     ['Caracteres', fmt(stats?.chars ?? chapter.chars)],
-    ['Sem espaços', fmt(stats?.charsNoSpace)],
+    ['Páginas de livro', `~${Math.max(1, Math.round(w / 280))}`],
+    ['Tempo de leitura', readingTime(w)],
+  ]
+  const more = [
+    ['Caracteres sem espaços', fmt(stats?.charsNoSpace)],
     ['Frases', fmt(stats?.sentences)],
     ['Parágrafos', fmt(stats?.paragraphs)],
-    ['Páginas de livro', `~${Math.max(1, Math.round(w / 280))}`],
     ['Palavras por frase', stats?.sentences ? (w / stats.sentences).toFixed(1).replace('.', ',') : '—'],
-    ['Leitura', readingTime(w)],
   ]
   const heads = stats?.headings || []
   return (
-    <div className="stack">
-      <div className="stat-grid">{rows.map(([l, v]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}</div>
-      <div><div className="label">Meta do capítulo</div><GoalEditor key={chapter.id} goal={chapter.goal} words={w} onSave={(goal) => putItem(maps.chapters, chapter.id, { goal })} /></div>
-      <div><div className="label">Palavras-chave</div><KeywordPicker chapter={chapter} keywords={keywords} /></div>
-      <div><div className="label">Notas do capítulo</div><ChapterNotes key={chapter.id} chapter={chapter} /></div>
-      <div>
-        <div className="label">Estrutura</div>
-        {heads.length === 0 && <p className="muted small">Os títulos de seção do capítulo aparecem aqui. Crie um digitando <code>## </code> no começo da linha.</p>}
+    <div className="stack wide-gap">
+      <section>
+        <dl className="stat-grid">{rows.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>
+        <details className="more"><summary>Mais números</summary><dl className="more-grid">{more.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl></details>
+      </section>
+      <section><h3 className="label">Meta do capítulo</h3><GoalEditor key={chapter.id} goal={chapter.goal} words={w} onSave={(goal) => putItem(maps.chapters, chapter.id, { goal })} /></section>
+      <section><h3 className="label">Palavras-chave</h3><KeywordPicker chapter={chapter} keywords={keywords} /></section>
+      <section><h3 className="label">Notas do capítulo</h3><ChapterNotes key={chapter.id} chapter={chapter} /></section>
+      <section>
+        <h3 className="label">Seções</h3>
+        {heads.length === 0 && <p className="muted small">Digite <code>## </code> no começo de uma linha para criar um título de seção.</p>}
         {heads.map((h, i) => <button key={i} className={'outline-item l' + h.level} onClick={() => editor?.chain().focus().setTextSelection(h.pos).scrollIntoView().run()}>{h.text || '(sem texto)'}</button>)}
-      </div>
+      </section>
     </div>
   )
 }
@@ -64,15 +69,12 @@ export function KeywordPicker({ chapter, keywords }) {
   const add = (e) => { e.preventDefault(); const n = q.trim(); if (!n) return; toggleChapterKeyword(chapter.id, createKeyword(n)); setQ('') }
   return (
     <div className="stack tight">
-      <div className="chips">
-        {mine.length === 0 && <span className="muted small">Nenhuma ainda.</span>}
-        {mine.map((k) => <button key={k.id} className="kw on" style={{ '--kw': k.color }} onClick={() => toggleChapterKeyword(chapter.id, k.id)} title="Tirar">{k.name} ×</button>)}
-      </div>
+      {mine.length > 0 && <div className="chips">{mine.map((k) => <button key={k.id} className="kw on" style={{ '--kw': k.color }} onClick={() => toggleChapterKeyword(chapter.id, k.id)} aria-label={`Tirar ${k.name}`}>{k.name}<Icon n="x" s={14} /></button>)}</div>}
       <form className="row" onSubmit={add}>
-        <input className="grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nova palavra-chave (ex.: flashback, Parte 2)" aria-label="Nova palavra-chave" />
+        <input className="grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nova palavra-chave" aria-label="Nova palavra-chave" />
         <button className="btn" type="submit" disabled={!q.trim()}>Adicionar</button>
       </form>
-      {others.length > 0 && <div className="chips">{others.slice(0, 14).map((k) => <button key={k.id} className="kw" style={{ '--kw': k.color }} onClick={() => toggleChapterKeyword(chapter.id, k.id)}>+ {k.name}</button>)}</div>}
+      {others.length > 0 && <div className="chips">{others.slice(0, 14).map((k) => <button key={k.id} className="kw" style={{ '--kw': k.color }} onClick={() => toggleChapterKeyword(chapter.id, k.id)} aria-label={`Usar ${k.name}`}><Icon n="plus" s={14} />{k.name}</button>)}</div>}
     </div>
   )
 }
@@ -84,7 +86,7 @@ function ChapterNotes({ chapter }) {
   // notas vindas de outro aparelho aparecem, menos enquanto você digita aqui
   useEffect(() => { if (!focused.current) setV(chapter.notes || '') }, [chapter.notes])
   const save = (val) => { if ((maps.chapters.get(chapter.id)?.notes || '') !== val) putItem(maps.chapters, chapter.id, { notes: val }) }
-  return <textarea className="notes" rows={5} value={v} placeholder="Anotações que não entram no texto: o que essa cena precisa mostrar, dúvidas, pesquisa…" aria-label="Notas do capítulo"
+  return <textarea className="notes" rows={5} value={v} placeholder="Dúvidas, pesquisa, o que a cena precisa mostrar" aria-label="Notas do capítulo"
     onFocus={() => { focused.current = true }} onBlur={() => { focused.current = false; clearTimeout(t.current); save(v) }}
     onChange={(e) => { const val = e.target.value; setV(val); clearTimeout(t.current); t.current = setTimeout(() => save(val), 600) }} />
 }
@@ -140,7 +142,7 @@ function Synonyms({ editor, stats }) {
   return (
     <div className="stack">
       <label className="search"><Icon n="search" s={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar palavra…" aria-label="Buscar palavra" /></label>
-      {!q && <p className="muted small">Clique numa palavra do texto ou digite acima. Clique num sinônimo para trocar.</p>}
+      {!q && <p className="muted small">Toque numa palavra do texto ou digite acima. Tocar num sinônimo troca a palavra.</p>}
       {q && (
         <div>
           <div className="word-head">{q}</div>
@@ -151,22 +153,21 @@ function Synonyms({ editor, stats }) {
           </div>
         </div>
       )}
-      {busy && <p className="muted small">Procurando…</p>}
-      {err && <p className="warn small">{err}</p>}
-      {res && !busy && res.senses.length === 0 && <p className="muted small">Sem sinônimos para essa palavra na base.</p>}
+      {busy && !res && <div className="skeleton chips" role="status" aria-label="Procurando sinônimos">{[72, 96, 64, 88, 80, 104].map((w, i) => <i key={i} className="sk-chip" style={{ width: w }} />)}</div>}
+      {err && <p className="warn small" role="alert">{err}</p>}
+      {res && !busy && res.senses.length === 0 && <p className="muted small">Nenhum sinônimo para esta palavra.</p>}
       {res && res.senses.slice(0, 8).map((s, i) => (
-        <div key={i} className="sense">
-          <div className="label">sentido: {s.head}</div>
+        <div key={i} className={'sense' + (busy ? ' stale' : '')}>
+          <h3 className="label">{s.head}</h3>
           <div className="chips">{s.syns.slice(0, 16).map((w) => <button key={w} className="syn" onClick={() => replace(w)}>{w}</button>)}</div>
         </div>
       ))}
       {reps.length > 0 && (
         <div className="sense">
-          <div className="label">Palavras mais repetidas no capítulo</div>
-          {reps.map(([w, n]) => <button key={w} className="rep-row" onClick={() => setQ(w)}><span>{w}</span><span className={n >= 8 ? 'warn' : 'muted'}>{n}×</span></button>)}
+          <h3 className="label">Palavras repetidas no capítulo</h3>
+          <div className="rows">{reps.map(([w, n]) => <button key={w} className="line" onClick={() => setQ(w)}><span className="grow">{w}</span><span className={n >= 8 ? 'warn small' : 'muted small'}>{n}×</span><Icon n="next" s={16} className="go" /></button>)}</div>
         </div>
       )}
-      <p className="muted tiny">Sinônimos: base MyThes pt-BR do LibreOffice, guardada no aparelho para uso offline.</p>
     </div>
   )
 }
@@ -179,8 +180,8 @@ function CharacterPanel({ editor, book, characters, charId, setCharId, toast, on
     return (
       <div className="stack">
         <NewCharacter book={book} onCreated={setCharId} toast={toast} />
-        <p className="muted small">Também dá para criar direto do texto: toque no nome e use <b>@</b> na barra. Toque num nome marcado para abrir a ficha aqui.</p>
-        {list.map((x) => <button key={x.id} className="char-row" onClick={() => setCharId(x.id)}><span className="avatar">{(x.name || '?')[0]}</span><span>{x.name}</span></button>)}
+        {list.length === 0 && <p className="muted small">Ou selecione um nome no texto e toque em <b>@</b> na barra.</p>}
+        {list.length > 0 && <div className="rows">{list.map((x) => <button key={x.id} className="line" onClick={() => setCharId(x.id)}><span className="avatar" aria-hidden="true">{(x.name || '?')[0]}</span><span className="grow clip">{x.name}</span><Icon n="next" s={16} className="go" /></button>)}</div>}
       </div>
     )
   }
@@ -202,11 +203,11 @@ function CharacterPanel({ editor, book, characters, charId, setCharId, toast, on
   }
   return (
     <div className="stack">
-      <button className="link-btn" onClick={() => setCharId(null)}>← Todos os personagens</button>
-      <div className="char-head"><span className="avatar lg">{(c.name || '?')[0]}</span><div><div className="word-head">{c.name}</div><div className="muted small">{c.role || 'sem papel definido'}</div></div></div>
+      <Back to="Todas as fichas" on={() => setCharId(null)} />
+      <div className="char-head"><span className="avatar lg" aria-hidden="true">{(c.name || '?')[0]}</span><div className="word-head">{c.name}</div></div>
       <CharacterFields c={c} compact />
-      <button className="btn" onClick={markAll}>Marcar “{c.name}” em todo o capítulo</button>
-      <button className="btn ghost" onClick={() => onOpenPage(c.id)}>Abrir ficha completa</button>
+      <button className="btn" onClick={markAll}>Marcar nome no capítulo</button>
+      <div className="rows"><button className="line" onClick={() => onOpenPage(c.id)}><span className="grow">Abrir ficha completa</span><Icon n="next" s={16} className="go" /></button></div>
     </div>
   )
 }
@@ -256,17 +257,20 @@ function TagsPanel({ editor, stats }) {
   const list = (stats?.tagList || []).filter((t) => !filter || t.kind === filter)
   const go = (t) => editor?.chain().focus().setTextSelection(t.pos).scrollIntoView().run()
   const remove = (t) => editor?.chain().setTextSelection({ from: t.pos, to: t.end }).unsetMark('tag').run()
+  const kinds = TAGS.filter((t) => stats?.tags?.[t.kind])
+  if (!stats?.tagList?.length) return <p className="muted small">Nenhuma marcação neste capítulo. Selecione um trecho e toque em Ideia, Provisório, Revisar ou Pesquisar.</p>
   return (
     <div className="stack">
-      <div className="chips">
-        <button className={'pill' + (!filter ? ' on' : '')} onClick={() => setFilter(null)}>Todas · {stats?.tagList?.length || 0}</button>
-        {TAGS.map((t) => <button key={t.kind} className={`pill chip-${t.kind}` + (filter === t.kind ? ' on' : '')} onClick={() => setFilter(t.kind)}>{t.label} · {stats?.tags?.[t.kind] || 0}</button>)}
-      </div>
-      {list.length === 0 && <p className="muted small">Nenhuma marcação neste capítulo. Selecione um trecho e use os botões da barra ou Alt+1 a Alt+4.</p>}
+      {kinds.length > 1 && (
+        <div className="chips">
+          <button className={'pill' + (!filter ? ' on' : '')} aria-pressed={!filter} onClick={() => setFilter(null)}>Todas {stats.tagList.length}</button>
+          {kinds.map((t) => <button key={t.kind} className={`pill chip-${t.kind}` + (filter === t.kind ? ' on' : '')} aria-pressed={filter === t.kind} onClick={() => setFilter(t.kind)}>{t.label} {stats.tags[t.kind]}</button>)}
+        </div>
+      )}
       {list.map((t, i) => (
         <div key={i} className={`tag-item tag-${t.kind}-b`}>
           <button className="tag-go" onClick={() => go(t)}><span className="label">{tagLabel(t.kind)}</span><span>{t.text}</span></button>
-          <button className="icon-btn" aria-label="Remover marcação" title="Remover marcação" onClick={() => remove(t)}><Icon n="x" s={14} /></button>
+          <button className="icon-btn" aria-label={`Tirar marcação de “${t.text.slice(0, 40)}”`} data-tip="Tirar marcação" onClick={() => remove(t)}><Icon n="x" s={16} /></button>
         </div>
       ))}
     </div>
@@ -297,9 +301,8 @@ function RevisionPanel({ editor, chapter, on, setOn }) {
   if (!on) {
     return (
       <div className="stack">
-        <p className="small">O modo revisão destaca no texto grafias comuns erradas, redundâncias (“subir para cima”), espaços e pontuação, travessão de diálogo, frases longas e palavras repetidas perto uma da outra.</p>
+        <p className="small">Destaca no texto grafias erradas, redundâncias, espaços, travessões, frases longas e repetições. É um apoio: não substitui um revisor.</p>
         <button className="btn primary" onClick={() => setOn(true)}>Ligar modo revisão</button>
-        <p className="tiny muted">Funciona sem internet. É uma revisão de apoio, não substitui um revisor. A correção ortográfica do próprio aparelho continua sublinhando palavras.</p>
       </div>
     )
   }
@@ -308,14 +311,14 @@ function RevisionPanel({ editor, chapter, on, setOn }) {
       <div className="row between"><b>{issues.length ? `${issues.length} ${issues.length === 1 ? 'ponto' : 'pontos'} para olhar` : 'Nada encontrado'}</b><button className="btn small" onClick={() => setOn(false)}>Desligar</button></div>
       {issues.length > 0 && (
         <div className="chips">
-          <button className={'pill' + (!kind ? ' on' : '')} onClick={() => setKind(null)}>Todos</button>
-          {Object.entries(counts).map(([k, n]) => <button key={k} className={`pill rev-pill rev-${k}` + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{KIND_LABEL[k]} · {n}</button>)}
+          <button className={'pill' + (!kind ? ' on' : '')} aria-pressed={!kind} onClick={() => setKind(null)}>Todos</button>
+          {Object.entries(counts).map(([k, n]) => <button key={k} className={`pill dot-${k}` + (kind === k ? ' on' : '')} aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]} {n}</button>)}
         </div>
       )}
       {shown.slice(0, 120).map((i) => (
-        <div key={i.key + i.from} className={`rev-item rev-${i.kind}-b`}>
+        <div key={i.key + i.from} className="rev-item">
           <button className="rev-go" onClick={() => go(i)}>
-            <span className="label">{KIND_LABEL[i.kind]}</span>
+            <span className={`label dot-${i.kind}`}>{KIND_LABEL[i.kind]}</span>
             <span className="serif">“{i.text.length > 70 ? i.text.slice(0, 70) + '…' : i.text}”</span>
             <span className="small muted">{i.msg}</span>
           </button>
@@ -366,23 +369,22 @@ function Versions({ editor, chapter, toast }) {
         <input className="grow" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Nome da versão (opcional)" aria-label="Nome da versão" />
         <button className="btn primary" type="submit">Salvar</button>
       </form>
-      <p className="muted tiny">Uma versão automática é guardada a cada 10 min de escrita e ao sair do capítulo.</p>
-      {list.length === 0 && <p className="muted small">Ainda sem versões deste capítulo.</p>}
+      <p className="muted small">O Pena também guarda versões sozinho, a cada 10 min de escrita e ao sair do capítulo.</p>
       {list.map((v, i) => (
         <div key={v.id} className="version">
-          <div className="row between">
-            <button className="version-main" onClick={() => show(v)}>
+          <div className="row">
+            <button className="version-main" aria-expanded={preview?.id === v.id} onClick={() => show(v)}>
               <b>{v.label || (v.auto ? 'Automática' : 'Versão')}</b>
-              <span className="muted small">{new Date(v.ts).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · {plural(v.words, 'palavra', 'palavras')}{list[i + 1] ? ` · ${v.words - list[i + 1].words >= 0 ? '+' : ''}${fmt(v.words - list[i + 1].words)}` : ''}</span>
+              <span className="muted small">{new Date(v.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {plural(v.words, 'palavra', 'palavras')}{list[i + 1] && v.words !== list[i + 1].words ? ` (${v.words > list[i + 1].words ? '+' : '−'}${fmt(Math.abs(v.words - list[i + 1].words))})` : ''}</span>
+              <Icon n="down" s={16} className="go" />
             </button>
             {confirm === v.id
-              ? <span className="row"><button className="btn small danger" onClick={() => restore(v)}>Confirmar</button><button className="btn small" onClick={() => setConfirm(null)}>Não</button></span>
+              ? <span className="row"><button className="btn small" onClick={() => setConfirm(null)}>Cancelar</button><button className="btn small primary" onClick={() => restore(v)}>Confirmar</button></span>
               : <button className="btn small" onClick={() => setConfirm(v.id)}>Restaurar</button>}
           </div>
           {preview?.id === v.id && <div className="version-preview">{preview.text.slice(0, 1500) || '(vazio)'}{preview.text.length > 1500 ? '…' : ''}</div>}
         </div>
       ))}
-      <p className="muted tiny">{ago(list[0]?.ts) && `Última: ${ago(list[0]?.ts)}`}</p>
     </div>
   )
 }

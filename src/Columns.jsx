@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createBook, chaptersOf } from './lib/store.js'
 import { fmt, ago } from './lib/text.js'
-import { Icon, Menu, Ask } from './ui.jsx'
+import { Icon, Menu, Ask, Back } from './ui.jsx'
 import { GoalRing } from './Goals.jsx'
 
 // Primeira coluna (como a biblioteca do Ulysses): filtros, livros e cadernos
@@ -12,18 +12,18 @@ export function LibraryColumn({ books, chapters, keywords, bookId, filter, setFi
   const kws = Object.values(keywords).filter((k) => Object.values(chapters).some((c) => !c.deleted && (c.keywords || []).includes(k.id)))
   const F = ({ f, icon, label, n }, key) => {
     const on = filter && filter.type === f.type && filter.id === f.id
-    return <button key={key} className={'lib-item' + (on ? ' on' : '')} onClick={() => setFilter(on ? null : f)}><Icon n={icon} s={16} /><span className="grow">{label}</span>{n != null && <span className="ch-num">{n}</span>}</button>
+    return <button key={key} aria-pressed={!!on} className={'lib-item' + (on ? ' on' : '')} onClick={() => setFilter(on ? null : f)}><Icon n={icon} s={16} /><span className="grow">{label}</span>{n != null && <span className="ch-num">{n}</span>}</button>
   }
   const recent = Object.values(chapters).filter((c) => !c.deleted && books[c.bookId] && !books[c.bookId].deleted && Date.now() - (c.updatedAt || 0) < 7 * 86400000).length
   const tagged = Object.values(chapters).filter((c) => !c.deleted && books[c.bookId] && Object.values(c.tags || {}).some((n) => n > 0)).length
-  const Group = ({ kind, title }) => (
+  const Group = ({ kind, title }) => live.some((b) => b.kind === kind) && (
     <div className="side-sec">
       <div className="side-label">{title}</div>
       {live.filter((b) => b.kind === kind).map((b) => (
         <button key={b.id} className={'lib-item' + (!filter && b.id === bookId ? ' on' : '')} onClick={() => { setFilter(null); onBook(b.id) }}>
           <span className="lib-cover" style={{ background: b.color }} />
           <span className="grow">{b.title}</span>
-          <span className="ch-num">{b.goal && <GoalRing goal={b.goal} words={words(b)} size={14} />}{fmt(words(b))}</span>
+          <span className="ch-num">{b.goal && <GoalRing goal={b.goal} words={words(b)} size={16} />}{fmt(words(b))}</span>
         </button>
       ))}
     </div>
@@ -32,8 +32,8 @@ export function LibraryColumn({ books, chapters, keywords, bookId, filter, setFi
     <nav className="libcol" aria-label="Biblioteca">
       <div className="side-inner">
         <div className="row between libcol-head">
-          <button className="link-btn strong" onClick={onLibraryView}>Biblioteca</button>
-          <Menu label="Novo" icon="plus" items={[{ label: 'Novo livro', on: () => setAsk('livro') }, { label: 'Novo caderno', on: () => setAsk('caderno') }]} />
+          <button className="libcol-title" onClick={onLibraryView}>Biblioteca<Icon n="next" s={16} className="go" /></button>
+          <Menu label="Novo livro ou caderno" icon="plus" items={[{ label: 'Novo livro', on: () => setAsk('livro') }, { label: 'Novo caderno', on: () => setAsk('caderno') }]} />
         </div>
         <div className="side-sec">
           <div className="side-label">Filtros</div>
@@ -60,18 +60,18 @@ export function FilteredList({ filter, books, chapters, keywords, current, previ
   return (
     <div className="side-inner">
       <div className="side-book">
-        <button className="link-btn" onClick={onClear}>← Voltar ao livro</button>
+        <Back to="Voltar ao livro" on={onClear} />
         <div className="side-title">{title}</div>
-        <div className="tiny muted">{list.length} {list.length === 1 ? 'texto' : 'textos'} de todos os livros</div>
+        <div className="tiny muted">{list.length === 1 ? '1 texto' : `${list.length} textos`}, de todos os livros</div>
       </div>
       <div className="side-sec">
-        {list.length === 0 && <p className="muted small" style={{ padding: '0 8px' }}>Nada aqui.</p>}
+        {list.length === 0 && <p className="muted small pad">Nenhum texto com este filtro.</p>}
         {list.map((c) => (
           <div key={c.id} className={'ch-row' + (current === c.id ? ' on' : '') + (preview ? ' with-preview' : '')}>
             <button className="ch-open" onClick={() => onOpen(c)}>
               <span className="ch-top"><span className="ch-name">{c.title}</span><span className="ch-num">{fmt(c.words)}</span></span>
               <span className="tiny muted">{books[c.bookId].title} · {ago(c.updatedAt)}</span>
-              {preview && <span className="ch-prev">{c.preview || 'Vazio'}</span>}
+              {preview && c.preview && <span className="ch-prev">{c.preview}</span>}
               {filter.type === 'tags' && <span className="ch-kws">{Object.entries(c.tags || {}).filter(([, n]) => n).map(([k, n]) => <span key={k} className={'mini-tag chip-' + k}>{k === 'provisorio' ? 'provisório' : k} {n}</span>)}</span>}
             </button>
           </div>

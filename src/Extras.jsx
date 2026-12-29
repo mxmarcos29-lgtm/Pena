@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { chapterBlocks } from './lib/docs.js'
 import { chaptersOf } from './lib/store.js'
-import { Icon } from './ui.jsx'
+import { Icon, Segment, usePopover, useDialog } from './ui.jsx'
 
 // ---------- Busca rápida (Ctrl/⌘ + K), como o "Quick Open" do Ulysses ----------
 export function QuickOpen({ books, chapters, characters, onChapter, onBook, onCharacter, onClose }) {
@@ -9,6 +9,8 @@ export function QuickOpen({ books, chapters, characters, onChapter, onBook, onCh
   const [texts, setTexts] = useState(null) // { chapterId: [{pos, text}] }
   const [sel, setSel] = useState(0)
   const ref = useRef(null)
+  const box = useRef(null)
+  useDialog(box, onClose)
   useEffect(() => { ref.current?.focus() }, [])
   // carrega o texto dos capítulos uma vez, para procurar dentro deles
   useEffect(() => {
@@ -57,18 +59,14 @@ export function QuickOpen({ books, chapters, characters, onChapter, onBook, onCh
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, results.length - 1)) }
     if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
     if (e.key === 'Enter' && results[sel]) { results[sel].go(); onClose() }
-    if (e.key === 'Escape') onClose()
   }
   return (
     <div className="modal-bg top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="quick" role="dialog" aria-label="Busca rápida">
-        <label className="quick-input"><Icon n="search" /><input ref={ref} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Buscar em livros, capítulos, personagens e no texto…" aria-label="Buscar" /></label>
+      <div className="quick" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Busca rápida">
+        <div className="quick-input"><Icon n="search" /><input ref={ref} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} placeholder="Livro, personagem ou trecho" aria-label="Buscar" /><button className="icon-btn" aria-label="Fechar" onClick={onClose}><Icon n="x" /></button></div>
         <div className="quick-list">
-          {nq.length < 2 && <p className="muted small pad">Digite pelo menos duas letras. Setas para escolher, Enter para abrir.</p>}
-          {nq.length >= 2 && !texts && <p className="muted tiny pad">Procurando também dentro do texto…</p>}
-          {nq.length >= 2 && texts && results.length === 0 && <p className="muted small pad">Nada encontrado.</p>}
           {results.slice(0, 80).map((r, i) => (
-            <button key={i} className={'quick-item' + (i === sel ? ' on' : '')} onMouseEnter={() => setSel(i)} onClick={() => { r.go(); onClose() }}>
+            <button key={i} className={'quick-item' + (i === sel ? ' on' : '')} aria-selected={i === sel} onMouseMove={() => i !== sel && setSel(i)} onClick={() => { r.go(); onClose() }}>
               <span className="quick-kind">{r.kind}</span>
               <span className="grow">
                 <span className={r.kind === 'Texto' ? 'serif' : ''}>{r.hit ? <>{r.title.slice(0, r.hit[0])}<mark>{r.title.slice(r.hit[0], r.hit[0] + r.hit[1])}</mark>{r.title.slice(r.hit[0] + r.hit[1])}</> : r.title}</span>
@@ -76,6 +74,9 @@ export function QuickOpen({ books, chapters, characters, onChapter, onBook, onCh
               </span>
             </button>
           ))}
+          {nq.length === 1 && <p className="muted small pad">Digite pelo menos duas letras.</p>}
+          {nq.length >= 2 && !texts && <p className="muted small pad" role="status">Procurando dentro dos textos…</p>}
+          {nq.length >= 2 && texts && results.length === 0 && <p className="muted small pad" role="status">Nada encontrado para “{q.trim()}”.</p>}
         </div>
       </div>
     </div>
@@ -85,47 +86,35 @@ export function QuickOpen({ books, chapters, characters, onChapter, onBook, onCh
 // ---------- Ajustes do editor (fonte, tamanho, largura, entrelinha, modo página) ----------
 export function EditorLook({ cols, setCols, look, setLook, typewriter, setTypewriter, focusMode, setFocusMode }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-  useEffect(() => {
-    if (!open) return
-    const h = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', h)
-    return () => document.removeEventListener('mousedown', h)
-  }, [open])
+  const ref = useRef(null), btn = useRef(null), box = useRef(null)
+  usePopover(open, (focus) => { setOpen(false); if (focus) btn.current?.focus() }, ref, box, true)
   const set = (k, v) => setLook({ ...look, [k]: v })
   const size = look.size || 19
-  const pills = ({ k, opts, def }) => (
-    <div className="chips">{opts.map(([v, l]) => <button key={v} className={'pill' + ((look[k] ?? def) === v ? ' on' : '')} onClick={() => set(k, v)}>{l}</button>)}</div>
-  )
+  const pick = (label, k, def, options) => <><div className="label">{label}</div><Segment label={label} value={look[k] ?? def} options={options} onChange={(v) => set(k, v)} /></>
+  const check = (label, on, change) => <label className="check"><input type="checkbox" checked={!!on} onChange={(e) => change(e.target.checked)} />{label}</label>
   return (
     <div className="menu-wrap" ref={ref}>
-      <button className={'icon-btn' + (open ? ' on' : '')} aria-label="Ajustes do editor" title="Ajustes do editor" onClick={() => setOpen(!open)}><span className="aa">Aa</span></button>
+      <button ref={btn} className={'icon-btn' + (open ? ' on' : '')} aria-label="Ajustes do editor" aria-expanded={open} data-tip="Letra e página" onClick={() => setOpen(!open)}><span className="aa">Aa</span></button>
       {open && (
-        <div className="menu look" role="dialog" aria-label="Ajustes do editor">
-          <div className="label">Fonte do texto</div>
-          {pills({ k: 'font', def: 'serif', opts: [['serif', 'Literata'], ['classica', 'Clássica'], ['sans', 'Sem serifa'], ['mono', 'Máquina']] })}
+        <div className="menu look" ref={box} role="dialog" aria-label="Ajustes do editor">
+          {pick('Letra', 'font', 'serif', [['serif', 'Literata'], ['classica', 'Clássica'], ['sans', 'Sem serifa'], ['mono', 'Máquina']])}
           <div className="label">Tamanho</div>
           <div className="row">
-            <button className="btn small" aria-label="Diminuir" onClick={() => set('size', Math.max(14, size - 1))}>A−</button>
-            <span className="small" style={{ minWidth: 40, textAlign: 'center' }}>{size}px</span>
-            <button className="btn small" aria-label="Aumentar" onClick={() => set('size', Math.min(28, size + 1))}>A+</button>
-            <span className="tiny muted">Ctrl/⌘ + e −</span>
+            <button className="btn" aria-label="Diminuir" onClick={() => set('size', Math.max(14, size - 1))}>A−</button>
+            <span className="size">{size}</span>
+            <button className="btn" aria-label="Aumentar" onClick={() => set('size', Math.min(28, size + 1))}>A+</button>
           </div>
-          <div className="label">Largura da linha</div>
-          {pills({ k: 'width', def: 'media', opts: [['estreita', 'Estreita'], ['media', 'Média'], ['larga', 'Larga']] })}
-          <div className="label">Entrelinha</div>
-          {pills({ k: 'line', def: 1.75, opts: [[1.5, 'Justa'], [1.75, 'Normal'], [2.05, 'Ampla']] })}
-          {cols != null && <>
-            <div className="label">Colunas</div>
-            <div className="chips">{[[2, '2 colunas'], [3, '3 colunas (como o Ulysses)']].map(([v, l]) => <button key={v} className={'pill' + (cols === v ? ' on' : '')} onClick={() => setCols(v)}>{l}</button>)}</div>
-          </>}
-          <div className="label">Modos</div>
-          <label className="check"><input type="checkbox" checked={!!look.autoIndent} onChange={(e) => set('autoIndent', e.target.checked)} /> Recuo em todos os parágrafos (como em livro)</label>
-          <label className="check"><input type="checkbox" checked={look.gutter !== false} onChange={(e) => set('gutter', e.target.checked)} /> Mostrar o estilo na margem</label>
-          <label className="check"><input type="checkbox" checked={!!look.markdown} onChange={(e) => set('markdown', e.target.checked)} /> Mostrar marcação Markdown (**, ##, &gt;)</label>
-          <label className="check"><input type="checkbox" checked={!!look.paged} onChange={(e) => set('paged', e.target.checked)} /> Modo página (texto numa folha)</label>
-          <label className="check"><input type="checkbox" checked={!!typewriter} onChange={(e) => setTypewriter(e.target.checked)} /> Máquina de escrever (linha no meio da tela)</label>
-          <label className="check"><input type="checkbox" checked={!!focusMode} onChange={(e) => setFocusMode(e.target.checked)} /> Modo foco (esconde o resto)</label>
+          {pick('Largura da linha', 'width', 'media', [['estreita', 'Estreita'], ['media', 'Média'], ['larga', 'Larga']])}
+          {pick('Entrelinha', 'line', 1.75, [[1.5, 'Justa'], [1.75, 'Normal'], [2.05, 'Ampla']])}
+          {cols != null && <><div className="label">Colunas</div><Segment label="Colunas" value={cols} onChange={setCols} options={[[2, '2 colunas'], [3, '3 colunas']]} /></>}
+          <div className="checks">
+            {check('Recuo em todos os parágrafos', look.autoIndent, (v) => set('autoIndent', v))}
+            {cols != null && check('Mostrar o estilo na margem', look.gutter !== false, (v) => set('gutter', v))}
+            {check('Mostrar marcação Markdown', look.markdown, (v) => set('markdown', v))}
+            {check('Modo página', look.paged, (v) => set('paged', v))}
+            {check('Manter a linha no meio da tela', typewriter, setTypewriter)}
+            {check('Modo foco', focusMode, (v) => { setFocusMode(v); setOpen(false) })}
+          </div>
         </div>
       )}
     </div>

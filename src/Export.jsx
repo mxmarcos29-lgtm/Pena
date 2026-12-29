@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { PRESETS, buildPdf } from './lib/pdf.js'
 import { chapterJSON, chapterDoc, ensureChapter, versionDocFor } from './lib/docs.js'
 import { toMarkdown } from './lib/texto-puro.js'
 import { chaptersOf, maps, wsDoc, setSetting, Y } from './lib/store.js'
 import { analyze } from './lib/text.js'
-import { Modal } from './ui.jsx'
-
+import { Modal, Segment, shake } from './ui.jsx'
 import { saveFile as platformSave, isNative } from './lib/platform.js'
 import { account } from './lib/sync.js'
 export async function saveFile(filename, blob) { return platformSave(filename, blob) }
@@ -56,37 +55,36 @@ export function ExportDialog({ book, chapters, settings, onClose, toast }) {
     <Modal title="Exportar" onClose={onClose} wide>
       <div className="export">
         <div className="export-opts">
-          <div className="label">Formato pronto</div>
+          <h3 className="label">Formato</h3>
           {PRESETS.map((x) => (
             <label key={x.id} className={'preset' + (preset === x.id ? ' on' : '')}>
               <input type="radio" name="preset" checked={preset === x.id} onChange={() => { setPreset(x.id); setOpt((o) => ({ ...o, showTags: undefined })) }} />
               <span><b>{x.name}</b><span className="small muted block">{x.desc}</span></span>
             </label>
           ))}
-          <div className="label">Incluir</div>
+          <h3 className="label">Incluir</h3>
           <div className="checks">
             <label><input type="checkbox" checked={opt.titlePage} onChange={(e) => setOpt({ ...opt, titlePage: e.target.checked })} /> Folha de rosto</label>
             <label><input type="checkbox" checked={opt.toc} onChange={(e) => setOpt({ ...opt, toc: e.target.checked })} /> Sumário</label>
             {p.chapterBreak && <label><input type="checkbox" checked={opt.oddPage} onChange={(e) => setOpt({ ...opt, oddPage: e.target.checked })} /> Capítulo em página ímpar</label>}
-            <label><input type="checkbox" checked={showTags} onChange={(e) => setOpt({ ...opt, showTags: e.target.checked })} /> Marcações (Ideia, Revisar…)</label>
+            <label><input type="checkbox" checked={showTags} onChange={(e) => setOpt({ ...opt, showTags: e.target.checked })} /> Marcações</label>
           </div>
           <label className="field"><span>Nome do autor</span><input value={opt.author} onChange={(e) => setOpt({ ...opt, author: e.target.value })} placeholder="Como vai aparecer no livro" /></label>
           <details>
-            <summary>Capítulos · {chosen.length} de {list.length}</summary>
+            <summary>Capítulos ({chosen.length} de {list.length})</summary>
             <div className="checks">{list.map((c) => <label key={c.id}><input type="checkbox" checked={!!sel[c.id]} onChange={(e) => setSel({ ...sel, [c.id]: e.target.checked })} /> {c.title}</label>)}</div>
           </details>
         </div>
         <div className="export-preview">
           <div className={'sheet sheet-' + preset}>
-            <div className="sheet-kicker">CAPÍTULO 1</div>
             <div className="sheet-title">{chosen[0]?.title || 'Capítulo'}</div>
             <div className="sheet-text">{Array.from({ length: preset === 'manuscrito' ? 7 : 14 }).map((_, i) => <i key={i} style={{ width: i % 5 === 4 ? '55%' : '100%' }} />)}</div>
             <div className="sheet-num">1</div>
           </div>
-          <div className="small muted center">{p.name} · cerca de {Math.max(1, Math.round(words / perPage))} {Math.round(words / perPage) > 1 ? "páginas" : "página"}</div>
+          <div className="small muted center">Cerca de {Math.max(1, Math.round(words / perPage))} {Math.round(words / perPage) > 1 ? "páginas" : "página"}</div>
           <div className="row end">
-            <button className="btn" disabled={!!busy || !chosen.length} onClick={() => exportText('md')}>Texto (.md)</button>
-            <button className="btn primary" disabled={!!busy || !chosen.length} onClick={run}>{busy || 'Exportar PDF'}</button>
+            <button className="btn" disabled={!!busy || !chosen.length} onClick={() => exportText('md')}>Exportar texto (.md)</button>
+            <button className="btn primary busy-slot" disabled={!!busy || !chosen.length} onClick={run}>{busy || 'Exportar PDF'}</button>
           </div>
         </div>
       </div>
@@ -133,31 +131,37 @@ export function SettingsDialog({ settings, sync, theme, setTheme, onClose, toast
   return (
     <Modal title="Ajustes" onClose={onClose}>
       <div className="form">
-        <div className="label">Aparência neste aparelho</div>
-        <div className="chips">{[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([k, l]) => <button key={k} className={'pill' + (theme === k ? ' on' : '')} onClick={() => setTheme(k)}>{l}</button>)}</div>
-        <div className="label">Conta e sincronização</div>
-        {account.available() ? <AccountBox sync={sync} toast={toast} /> : (
-          <p className="small">{sync.mode === 'nuvem' ? 'Ligada: seus textos ficam salvos neste aparelho e são enviados para a nuvem da sua conta. Edições feitas offline em aparelhos diferentes se juntam sem perder texto.' : sync.mode === 'local' ? 'Só neste aparelho: a nuvem não está disponível aqui. Faça backups.' : 'Conectando…'}</p>
-        )}
-        <div className="label">Backup</div>
-        <div className="row wrap">
-          <button className="btn" disabled={!!busy} onClick={backup}>{busy || 'Baixar backup completo'}</button>
-          <label className="btn">Importar backup<input type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f) }} /></label>
-        </div>
-        <p className="tiny muted">O backup leva livros, capítulos, fichas, histórico e versões. Importar junta com o que já existe; não apaga nada.</p>
-        <div className="label">Atalhos</div>
-        <table className="keys"><tbody>
-          <tr><td>Alt + 1 / 2 / 3 / 4</td><td>Ideia / Provisório / Revisar / Pesquisar</td></tr>
-          <tr><td>Alt + 0</td><td>Tirar marcação</td></tr>
-          <tr><td>"- " no começo</td><td>Fala com travessão (Diálogo). Enter volta para narração</td></tr>
-          <tr><td>Tab / Shift + Tab</td><td>Recuo da primeira linha</td></tr>
-          <tr><td>Alt + Shift + 0…5</td><td>Estilo do parágrafo</td></tr>
-          <tr><td>Ctrl/⌘ + K</td><td>Busca rápida</td></tr>
-          <tr><td>Ctrl/⌘ + B, I, U</td><td>Negrito, itálico, sublinhado</td></tr>
-          <tr><td>Ctrl/⌘ + Z</td><td>Desfazer</td></tr>
-        </tbody></table>
-        <p className="tiny muted">Sinônimos: MyThes pt-BR (LibreOffice, licença BSD). Fonte do PDF: Crimson Text (OFL).</p>
-        <p className="tiny muted">Versão {APP_VERSION}. Se algo não mudou depois de uma atualização, recarregue a página.</p>
+        <section>
+          <h3 className="label">Tema</h3>
+          <Segment label="Tema" value={theme} onChange={setTheme} options={[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']]} />
+        </section>
+        <section>
+          <h3 className="label">Conta</h3>
+          {account.available() ? <AccountBox sync={sync} toast={toast} /> : (
+            <p className="small">{sync.mode === 'nuvem' ? 'Seus textos ficam neste aparelho e na nuvem da sua conta.' : sync.mode === 'local' ? 'Seus textos ficam só neste aparelho. Baixe um backup de vez em quando.' : 'Conectando…'}</p>
+          )}
+        </section>
+        <section>
+          <h3 className="label">Backup</h3>
+          <div className="row wrap">
+            <button className="btn busy-slot" disabled={!!busy} onClick={backup}>{busy || 'Baixar backup completo'}</button>
+            <label className="btn file">Importar backup<input type="file" accept="application/json,.json" onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f) }} /></label>
+          </div>
+          <p className="small muted">Importar junta com o que já existe e não apaga nada.</p>
+        </section>
+        <section className="only-keys">
+          <h3 className="label">Atalhos do teclado</h3>
+          <table className="keys"><tbody>
+            <tr><td>Alt + 1 / 2 / 3 / 4</td><td>Ideia / Provisório / Revisar / Pesquisar</td></tr>
+            <tr><td>Alt + 0</td><td>Tirar marcação</td></tr>
+            <tr><td>"- " no começo</td><td>Fala com travessão</td></tr>
+            <tr><td>Tab</td><td>Recuo da primeira linha</td></tr>
+            <tr><td>Alt + Shift + 0 a 5</td><td>Estilo do parágrafo</td></tr>
+            <tr><td>Ctrl/⌘ + K</td><td>Busca</td></tr>
+            <tr><td>Ctrl/⌘ + e −</td><td>Tamanho da letra</td></tr>
+          </tbody></table>
+        </section>
+        <p className="small muted">Pena {APP_VERSION}. Sinônimos: MyThes pt-BR (LibreOffice, licença BSD). Letra do PDF: Crimson Text (OFL).</p>
       </div>
     </Modal>
   )
@@ -172,6 +176,12 @@ export function AccountBox({ sync, toast }) {
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const mail = useRef(null), pass = useRef(null)
+  const send = (fn, okMsg) => {
+    if (!email.trim()) { setErr('Escreva seu e-mail'); shake(mail.current); return }
+    if (!pw) { setErr('Escreva sua senha'); shake(pass.current); return }
+    run(fn, okMsg)
+  }
   const run = async (fn, okMsg) => {
     setBusy(true); setErr('')
     try { await fn(); if (okMsg) toast(okMsg) } catch (e) { setErr(e.message) } finally { setBusy(false) }
@@ -179,21 +189,21 @@ export function AccountBox({ sync, toast }) {
   if (sync.mode === 'nuvem' && sync.account) {
     return (
       <div className="stack tight">
-        <p className="small">Conectado como <b>{sync.account}</b>. Seus textos ficam no aparelho e vão para a nuvem; edições offline em aparelhos diferentes se juntam sem perder texto.</p>
+        <p className="small">Conectado como <b>{sync.account}</b></p>
         <div className="row"><button className="btn" onClick={() => run(() => account.signOut(), 'Você saiu da conta')}>Sair da conta</button></div>
-        <p className="tiny muted">Ao sair, os textos continuam neste aparelho, mas param de sincronizar.</p>
+        <p className="small muted">Ao sair, os textos continuam neste aparelho e param de sincronizar.</p>
       </div>
     )
   }
   return (
-    <form className="stack tight" onSubmit={(e) => { e.preventDefault(); run(() => account.signIn(email, pw), 'Pronto, sincronizando') }}>
-      <p className="small">Entre para sincronizar seus textos entre o PC e o celular. Sem conta, eles ficam só neste aparelho.</p>
-      <label className="field"><span>E-mail</span><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label className="field"><span>Senha</span><input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
-      {err && <p className="warn small">{err}</p>}
+    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); send(() => account.signIn(email, pw), 'Pronto, sincronizando') }}>
+      <p className="small">Com uma conta, seus textos ficam iguais no PC e no celular.</p>
+      <label className="field"><span>E-mail</span><input ref={mail} aria-invalid={!!err && !email.trim() || undefined} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="field"><span>Senha</span><input ref={pass} aria-invalid={!!err && !pw || undefined} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      {err && <p className="warn small" role="alert">{err}</p>}
       <div className="row wrap">
         <button className="btn primary" type="submit" disabled={busy}>Entrar</button>
-        <button className="btn" type="button" disabled={busy} onClick={() => run(() => account.signUp(email, pw), 'Conta criada, sincronizando')}>Criar conta</button>
+        <button className="btn" type="button" disabled={busy} onClick={() => send(() => account.signUp(email, pw), 'Conta criada, sincronizando')}>Criar conta</button>
         <button className="btn ghost" type="button" disabled={busy || !email} onClick={() => run(() => account.reset(email), 'Enviamos um e-mail para trocar a senha')}>Esqueci a senha</button>
       </div>
     </form>

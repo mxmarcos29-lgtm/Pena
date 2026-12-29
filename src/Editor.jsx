@@ -12,7 +12,7 @@ import { cloud, onSyncState } from './lib/sync.js'
 import { analyze, countWords, TAGS } from './lib/text.js'
 import { maps, putItem, logWriting, createCharacter, chaptersOf } from './lib/store.js'
 import { withDayStart } from './lib/goals.js'
-import { Icon } from './ui.jsx'
+import { Icon, SkeletonLines, usePopover } from './ui.jsx'
 
 export const FONTS = { serif: 'Literata, Georgia, serif', classica: '"Crimson Text", Georgia, serif', sans: 'Inter, system-ui, sans-serif', mono: '"IBM Plex Mono", ui-monospace, monospace' }
 export const WIDTHS = { estreita: 560, media: 680, larga: 840 }
@@ -211,9 +211,8 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
         if (below) editor.commands.setTextSelection(editor.state.doc.content.size)
       }}>
         <article className="page">
-          <div className="chapter-kicker">{book.kind === 'caderno' ? 'Nota' : 'Capítulo'}</div>
           <ChapterTitle chapter={chapter} editor={editor} autoFocus={isNew} />
-          {!loaded && <p className="muted">Carregando…</p>}
+          {!loaded && <SkeletonLines />}
           {loaded && missing && <p className="notice">Este capítulo tem texto, mas ele ainda não foi baixado neste aparelho. {navigator.onLine ? 'Baixando…' : 'Ele aparece assim que a internet voltar.'} O que você escrever agora será juntado ao que já existe.</p>}
           <EditorContent editor={editor} />
         </article>
@@ -225,7 +224,7 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
 // Botão da barra: não tira o foco do texto (nem no toque) e não é recriado a cada tecla
 function TB({ on, active, label, children, cls = '' }) {
   return (
-    <button type="button" className={'tb ' + cls + (active ? ' on' : '')} aria-label={label} title={label} aria-pressed={!!active}
+    <button type="button" className={'tb ' + cls + (active ? ' on' : '')} aria-label={label} data-tip={label} aria-pressed={!!active}
       onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={on}>{children}</button>
   )
 }
@@ -265,6 +264,8 @@ function Toolbar({ editor, characters, book, toast, onOpenCharacter }) {
   // Abre o menu de personagem guardando o trecho selecionado (ou a palavra sob o cursor)
   const [range, setRange] = useState(null)
   const [name, setName] = useState('')
+  const wrap = useRef(null), box = useRef(null)
+  usePopover(mentionOpen, () => setMentionOpen(false), wrap, box, true)
   const openMention = () => {
     if (mentionOpen) { setMentionOpen(false); return }
     if (editor.state.selection.empty) editor.commands.extendToWord()
@@ -296,41 +297,38 @@ function Toolbar({ editor, characters, book, toast, onOpenCharacter }) {
       <div className="fmt">
         <TB label="Desfazer" on={() => editor.chain().focus().undo().run()}><Icon n="undo" s={16} /></TB>
         <TB label="Refazer" on={() => editor.chain().focus().redo().run()}><Icon n="redo" s={16} /></TB>
-        <span className="sep" />
-        <select className="tb-select" aria-label="Estilo do parágrafo" title={`Estilo do parágrafo onde está o cursor (${ALT}Shift+0 a 5). Enter volta para Parágrafo.`} value={blockVal} onChange={(e) => setBlock(e.target.value)}>
+        <select className="tb-select" aria-label="Estilo do parágrafo" data-tip={`Estilo do parágrafo (${ALT}Shift+0 a 5)`} value={blockVal} onChange={(e) => setBlock(e.target.value)}>
           {ESTILOS.map((s) => <option key={s.id || 'p'} value={s.id || ''}>{s.label}</option>)}
           <option value="h2">Título de seção</option>
           <option value="h3">Subtítulo</option>
         </select>
-        <TB label="Negrito" active={editor.isActive('bold')} on={() => editor.chain().focus().toggleBold().run()}><b>B</b></TB>
-        <TB label="Itálico" active={editor.isActive('italic')} on={() => editor.chain().focus().toggleItalic().run()}><i className="serif">I</i></TB>
-        <TB label="Sublinhado" active={editor.isActive('underline')} on={() => editor.chain().focus().toggleUnderline().run()}><u>U</u></TB>
+        <TB label="Negrito" active={editor.isActive('bold')} on={() => editor.chain().focus().toggleBold().run()}><Icon n="bold" s={16} /></TB>
+        <TB label="Itálico" active={editor.isActive('italic')} on={() => editor.chain().focus().toggleItalic().run()}><Icon n="italic" s={16} /></TB>
+        <TB label="Sublinhado" active={editor.isActive('underline')} on={() => editor.chain().focus().toggleUnderline().run()}><Icon n="underline" s={16} /></TB>
         <TB label="Citação" active={editor.isActive('blockquote')} on={() => editor.chain().focus().toggleBlockquote().run()}><Icon n="quote" s={16} /></TB>
         <TB label="Lista" active={editor.isActive('bulletList')} on={() => editor.chain().focus().toggleBulletList().run()}><Icon n="list" s={16} /></TB>
         <TB label="Recuo da primeira linha (Tab)" active={editor.getAttributes('paragraph').recuo === true} on={() => editor.chain().focus().updateAttributes('paragraph', { recuo: editor.getAttributes('paragraph').recuo === true ? false : true }).run()}><Icon n="indent" s={16} /></TB>
         <TB label="Quebra de cena" on={() => editor.chain().focus().setHorizontalRule().run()} cls="wide">* * *</TB>
-        <span className="sep hide-narrow" />
       </div>
       <div className="tagrow">
         {TAGS.map((t) => (
           <TB key={t.kind} label={`${t.label} (${ALT}${t.key})`} cls={`chip chip-${t.kind}`} active={editor.isActive('tag', { kind: t.kind })}
-            on={() => editor.chain().focus().toggleTag(t.kind).run()}>{t.label}<span className="kbd">{ALT}{t.key}</span></TB>
+            on={() => editor.chain().focus().toggleTag(t.kind).run()}>{t.label}</TB>
         ))}
-        <div className="menu-wrap">
-          <TB label="Marcar personagem" cls="chip chip-mention" active={editor.isActive('mention') || mentionOpen} on={openMention}>@<span className="hide-xs"> Personagem</span></TB>
+        <div className="menu-wrap" ref={wrap}>
+          <TB label="Marcar personagem" cls="chip chip-mention" active={editor.isActive('mention') || mentionOpen} on={openMention}>@</TB>
           {mentionOpen && (
-            <div className="menu mention-menu" role="dialog" aria-label="Marcar personagem">
-              {!range && <p className="tiny muted pad">Toque numa palavra ou selecione o nome no texto.</p>}
-              {range && editor.isActive('mention') && <button onClick={() => { editor.chain().focus().setTextSelection(range).extendMarkRange('mention').unsetMark('mention').run(); setMentionOpen(false) }}>Tirar a marcação deste trecho</button>}
+            <div className="menu mention-menu" ref={box} role="dialog" aria-label="Marcar personagem">
+              {!range && <p className="small muted pad">Selecione um nome no texto.</p>}
+              {range && editor.isActive('mention') && <button className="item" onClick={() => { editor.chain().focus().setTextSelection(range).extendMarkRange('mention').unsetMark('mention').run(); setMentionOpen(false) }}>Tirar a marcação deste trecho</button>}
               {range && (
                 <form className="new-char" onSubmit={createAndMark}>
                   <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do personagem" aria-label="Nome do personagem" autoFocus={!name} />
-                  {!exact && <button type="submit" className="btn primary small" disabled={!name.trim()}>Criar ficha</button>}
+                  {!exact && <button type="submit" className="btn primary" disabled={!name.trim()}>Criar ficha</button>}
                 </form>
               )}
-              {range && matches.length > 0 && <div className="tiny muted pad">{q ? 'Ou ligar a uma ficha que já existe' : 'Ligar a uma ficha'}</div>}
-              {range && matches.map((c) => <button key={c.id} onClick={() => markWith(c.id)}><span className="avatar sm">{(c.name || '?')[0]}</span>{c.name}</button>)}
-              <button className="muted" onClick={() => setMentionOpen(false)}>Fechar</button>
+              {range && matches.length > 0 && <div className="label pad">Fichas</div>}
+              {range && matches.map((c) => <button key={c.id} className="item" onClick={() => markWith(c.id)}><span className="avatar sm" aria-hidden="true">{(c.name || '?')[0]}</span>{c.name}</button>)}
             </div>
           )}
         </div>

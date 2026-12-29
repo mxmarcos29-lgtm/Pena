@@ -39,16 +39,18 @@ export function GoalSummary({ goal, words }) {
   )
 }
 
-export function GoalEditor({ goal, words, onSave }) {
-  const [open, setOpen] = useState(false)
-  const [g, setG] = useState(() => goal || { target: 3000, mode: 'cerca', deadline: '', skip: [] })
+// startOpen: já abre no formulário (quando quem chamou acabou de pedir "Definir meta")
+export function GoalEditor({ goal, words, onSave, startOpen, onCancel }) {
+  const [open, setOpen] = useState(!!startOpen)
+  const fresh = () => goal || { target: Math.max(1000, Math.ceil(words / 500) * 500 + 1000), mode: 'cerca', deadline: '', skip: [] }
+  const [g, setG] = useState(fresh)
   const save = () => { onSave(g.target > 0 ? { ...g, target: Number(g.target), deadline: g.deadline || null, dayStart: goal?.dayStart?.date === today() ? goal.dayStart : { date: today(), words } } : null); setOpen(false) }
   if (!open) {
     return (
       <div className="stack tight">
-        {goal ? <GoalSummary goal={goal} words={words} /> : <p className="muted small">Sem meta. É opcional: use quando souber mais ou menos o tamanho.</p>}
+        {goal && <GoalSummary goal={goal} words={words} />}
         <div className="row">
-          <button className="btn small" onClick={() => { setG(goal || { target: Math.max(1000, Math.ceil(words / 500) * 500 + 1000), mode: 'cerca', deadline: '', skip: [] }); setOpen(true) }}>{goal ? 'Editar meta' : 'Definir meta'}</button>
+          <button className="btn small" onClick={() => { setG(fresh()); setOpen(true) }}>{goal ? 'Editar meta' : 'Definir meta'}</button>
           {goal && <button className="btn small" onClick={() => onSave(null)}>Tirar meta</button>}
         </div>
       </div>
@@ -61,7 +63,7 @@ export function GoalEditor({ goal, words, onSave }) {
         <select value={g.mode} onChange={(e) => setG({ ...g, mode: e.target.value })} aria-label="Tipo de meta">
           {Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <input type="number" min="1" step="any" value={g.target} onChange={(e) => setG({ ...g, target: e.target.value })} aria-label="Palavras" style={{ width: 100 }} />
+        <input type="number" min="1" step="any" value={g.target} onChange={(e) => setG({ ...g, target: e.target.value })} aria-label="Palavras" className="num" />
         <span className="small">palavras</span>
       </div>
       {g.mode !== 'max' && (
@@ -69,13 +71,13 @@ export function GoalEditor({ goal, words, onSave }) {
           <label className="field"><span>Prazo (opcional)</span><input type="date" value={g.deadline || ''} min={today()} onChange={(e) => setG({ ...g, deadline: e.target.value })} /></label>
           {g.deadline && (
             <div>
-              <div className="tiny muted">Dias em que você não escreve (o app divide o que falta pelos outros dias)</div>
-              <div className="chips days">{WEEK.map((w, i) => <button type="button" key={i} className={'pill' + ((g.skip || []).includes(i) ? ' on' : '')} onClick={() => toggleDay(i)}>{w}</button>)}</div>
+              <div className="small muted">Dias de folga</div>
+              <div className="chips days">{WEEK.map((w, i) => <button type="button" key={i} aria-pressed={(g.skip || []).includes(i)} className={'pill' + ((g.skip || []).includes(i) ? ' on' : '')} onClick={() => toggleDay(i)}>{w}</button>)}</div>
             </div>
           )}
         </>
       )}
-      <div className="row end"><button type="button" className="btn small" onClick={() => setOpen(false)}>Cancelar</button><button className="btn small primary" type="submit">Salvar meta</button></div>
+      <div className="row end wrap">{startOpen && goal && <button type="button" className="btn small" onClick={() => onSave(null)}>Tirar meta</button>}<button type="button" className="btn small" onClick={() => { setOpen(false); onCancel?.() }}>Cancelar</button><button className="btn small primary" type="submit">Salvar meta</button></div>
     </form>
   )
 }
