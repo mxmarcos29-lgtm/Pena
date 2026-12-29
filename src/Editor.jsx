@@ -7,8 +7,9 @@ import Collaboration from '@tiptap/extension-collaboration'
 import Focus from '@tiptap/extension-focus'
 import { ySyncPluginKey } from 'y-prosemirror'
 import { Tag, Mention, ParagraphStyle, WordSelect, ESTILOS, Revision, Travessao, BulletListNoDash } from './editor/extensions.js'
-import { chapterDoc, saveVersion } from './lib/docs.js'
-import { analyze, TAGS } from './lib/text.js'
+import { chapterDoc, saveVersion, isMissing } from './lib/docs.js'
+import { cloud, onSyncState } from './lib/sync.js'
+import { analyze, countWords, TAGS } from './lib/text.js'
 import { maps, putItem, logWriting, createCharacter, chaptersOf } from './lib/store.js'
 import { withDayStart } from './lib/goals.js'
 import { Icon } from './ui.jsx'
@@ -21,16 +22,31 @@ const ALT = isMac ? '⌥' : 'Alt+'
 export default function ChapterEditor({ chapter, book, characters, onEditor, onStats, onOpenCharacter, focusMode, typewriter, jump, onJumped, toast, look = {}, revision = false }) {
   const { ydoc, ready } = chapterDoc(chapter.id)
   const [loaded, setLoaded] = useState(false)
+  const [missing, setMissing] = useState(false) // o texto ainda não chegou neste aparelho
   const base = useRef(null) // contagem no início da sessão deste capítulo
-  const lastSnap = useRef({ words: null, at: Date.now() })
+  const lastWords = useRef(null) // última contagem medida aqui
+  const notMine = useRef(0) // palavras que vieram da nuvem, de versões ou de juntar capítulos (não contam como escritas)
+  const typed = useRef(false)
+  const secs = useRef(0)
+  const lastSnap = useRef({ words: null, at: Date.now(), edits: 0 })
   const lastEdit = useRef(0)
   const timer = useRef(null)
   const editorRef = useRef(null)
+  const loadedRef = useRef(false)
+  loadedRef.current = loaded
   const onOpenCharacterRef = useRef(onOpenCharacter)
   onOpenCharacterRef.current = onOpenCharacter
   const isNew = useRef(!chapter.words && Date.now() - (chapter.createdAt || 0) < 8000).current
 
-  useEffect(() => { let on = true; ready.then(() => on && setLoaded(true)); return () => { on = false } }, [ready])
+  useEffect(() => { let on = true; ready.then(() => { if (!on) return; cloud.focus('c:' + chapter.id); setLoaded(true) }); return () => { on = false } }, [ready])
+  useEffect(() => {
+    if (!loaded) return
+    const check = () => setMissing(isMissing(chapter.id))
+    check()
+    ydoc.on('update', check)
+    const off = onSyncState(check)
+    return () => { ydoc.off('update', check); off() }
+  }, [loaded])
 
   const editor = useEditor({
     extensions: [
@@ -45,6 +61,8 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
     ],
     editorProps: {
       attributes: { class: 'manuscript', spellcheck: 'true', lang: 'pt-BR', 'aria-label': 'Texto do capítulo' },
+      // títulos colados de outros programas entram nos dois níveis que o app usa
+      transformPastedHTML: (h) => h.replace(/<(\/?)h1\b/gi, '<$1h2').replace(/<(\/?)h[4-6]\b/gi, '<$1h3'),
       // Colar texto em Markdown (ex.: vindo do Ulysses) já formatado
       handlePaste(view, event) {
         const dt = event.clipboardData
@@ -71,20 +89,28 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
     },
     onUpdate({ editor, transaction }) {
       const remote = transaction.getMeta(ySyncPluginKey)?.isChangeOrigin
+      if (remote || transaction.getMeta('naoContar')) {
+        const n = (d) => countWords(d.textBetween(0, d.content.size, '\n', ' '))
+        notMine.current += n(transaction.doc) - n(transaction.before)
+      }
       if (!remote) {
+        typed.current = true
+        lastSnap.current.edits++
         const now = Date.now()
         const gap = (now - lastEdit.current) / 1000
-        if (lastEdit.current && gap < 120) logWriting({ seconds: Math.round(gap) })
+        if (lastEdit.current && gap < 120) secs.current += gap
         lastEdit.current = now
       }
       clearTimeout(timer.current)
-      timer.current = setTimeout(() => measure(editor, !remote), 600)
+      timer.current = setTimeout(() => measure(editor), 600)
     },
   }, [chapter.id])
 
-  function measure(ed, local) {
-    if (!ed || ed.isDestroyed) return
+  function measure(ed) {
+    // sem o texto carregado (ou ainda não baixado), medir gravaria "0 palavras" por cima da contagem certa
+    if (!ed || ed.isDestroyed || !loadedRef.current) return
     const a = analyze(ed.state.doc)
+    if (!a.words && isMissing(chapter.id)) return
     if (base.current == null) base.current = a.words
     const prev = maps.chapters.get(chapter.id)?.words ?? 0
     // metas: guarda quanto havia no começo do dia
@@ -96,7 +122,10 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
       const bg = withDayStart(bk.goal, bw)
       if (bg) putItem(maps.books, bk.id, { goal: bg })
     }
-    if (local && a.words > prev) logWriting({ words: a.words - prev, bookId: chapter.bookId })
+    const mine = lastWords.current == null ? 0 : a.words - lastWords.current - notMine.current
+    const spent = Math.floor(secs.current)
+    if (typed.current && (mine > 0 || spent > 0)) { logWriting({ words: Math.max(0, mine), seconds: spent, bookId: chapter.bookId }); secs.current -= spent }
+    lastWords.current = a.words; notMine.current = 0; typed.current = false
     const tagList = a.tagList.slice(0, 60).map((t) => ({ kind: t.kind, text: t.text.slice(0, 120), pos: t.pos }))
     const cur = maps.chapters.get(chapter.id) || {}
     if (cur.words !== a.words || cur.preview !== a.preview || JSON.stringify(cur.tags) !== JSON.stringify(a.tags) || JSON.stringify(cur.mentions) !== JSON.stringify(a.mentions) || JSON.stringify(cur.tagList) !== JSON.stringify(tagList))
@@ -104,9 +133,10 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
     onStats?.({ ...a, session: a.words - base.current })
     // versão automática a cada 10 minutos de escrita, se algo mudou
     if (lastSnap.current.words == null) lastSnap.current.words = a.words
-    if (Date.now() - lastSnap.current.at > 10 * 60 * 1000 && Math.abs(a.words - lastSnap.current.words) >= 20) {
+    // (conta também quem reescreve sem mudar o total de palavras)
+    if (Date.now() - lastSnap.current.at > 10 * 60 * 1000 && lastSnap.current.edits >= 40) {
       saveVersion(chapter.id, ed.getJSON(), { auto: true, words: a.words })
-      lastSnap.current = { words: a.words, at: Date.now() }
+      lastSnap.current = { words: a.words, at: Date.now(), edits: 0 }
     }
   }
 
@@ -115,15 +145,18 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
     editorRef.current = editor
     try { if (localStorage.getItem('escrita.debug') === '1') window.escritaEditor = editor } catch {}
     onEditor(editor)
-    const t = setTimeout(() => measure(editor, false), 300)
     return () => {
-      clearTimeout(t)
-      // ao sair do capítulo, guarda uma versão se mudou bastante
+      // ao sair do capítulo, registra o que faltou contar e guarda uma versão se mudou bastante
+      clearTimeout(timer.current)
+      if (typed.current) measure(editor)
       const a = analyze(editor.state.doc)
-      if (lastSnap.current.words != null && Math.abs(a.words - lastSnap.current.words) >= 30) saveVersion(chapter.id, editor.getJSON(), { auto: true, words: a.words })
+      if (lastSnap.current.words != null && lastSnap.current.edits >= 10 && (Math.abs(a.words - lastSnap.current.words) >= 30 || lastSnap.current.edits >= 150)) saveVersion(chapter.id, editor.getJSON(), { auto: true, words: a.words })
       onEditor(null)
     }
   }, [editor])
+
+  // mede assim que o texto do aparelho estiver carregado
+  useEffect(() => { if (!editor || !loaded) return; const t = setTimeout(() => measure(editor), 60); return () => clearTimeout(t) }, [editor, loaded])
 
   // No PC, ao abrir um capítulo o cursor já fica no fim do texto, pronto para escrever
   useEffect(() => {
@@ -167,11 +200,21 @@ export default function ChapterEditor({ chapter, book, characters, onEditor, onS
     <div className={'editor-wrap' + (focusMode ? ' focus-mode' : '') + (look.paged ? ' paged' : '') + (look.markdown ? ' show-md' : '') + (look.autoIndent ? ' auto-recuo' : '') + (look.gutter === false ? '' : ' gutter')}
       style={{ '--ed-font': FONTS[look.font || 'serif'], '--ed-size': (look.size || 19) + 'px', '--ed-width': (WIDTHS[look.width || 'media']) + 'px', '--ed-line': look.line || 1.75 }}>
       {editor && <Toolbar editor={editor} characters={characters} book={book} toast={toast} onOpenCharacter={onOpenCharacter} />}
-      <div className="editor-scroll">
+      <div className="editor-scroll" onMouseDown={(e) => {
+        // clicar no espaço em branco da página continua a escrita (no fim do texto), em vez de tirar o cursor
+        if (!editor || e.button !== 0 || e.target.closest('.manuscript, .chapter-title, button, a')) return
+        const box = e.currentTarget
+        if (e.clientX > box.getBoundingClientRect().left + box.clientWidth) return // barra de rolagem
+        e.preventDefault()
+        const below = e.clientY > editor.view.dom.getBoundingClientRect().bottom
+        editor.view.dom.focus({ preventScroll: true })
+        if (below) editor.commands.setTextSelection(editor.state.doc.content.size)
+      }}>
         <article className="page">
           <div className="chapter-kicker">{book.kind === 'caderno' ? 'Nota' : 'Capítulo'}</div>
           <ChapterTitle chapter={chapter} editor={editor} autoFocus={isNew} />
           {!loaded && <p className="muted">Carregando…</p>}
+          {loaded && missing && <p className="notice">Este capítulo tem texto, mas ele ainda não foi baixado neste aparelho. {navigator.onLine ? 'Baixando…' : 'Ele aparece assim que a internet voltar.'} O que você escrever agora será juntado ao que já existe.</p>}
           <EditorContent editor={editor} />
         </article>
       </div>
@@ -200,7 +243,7 @@ function ChapterTitle({ chapter, editor, autoFocus }) {
       onFocus={() => { focused.current = true }}
       onChange={(e) => { setV(e.target.value); clearTimeout(t.current); const val = e.target.value; t.current = setTimeout(() => save(val), 600) }}
       onBlur={() => { focused.current = false; clearTimeout(t.current); save(v) }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown')) { e.preventDefault(); save(v); editor?.commands.focus('start') } }} />
+      onKeyDown={(e) => { if (e.key === 'Enter' || (e.key === 'ArrowDown')) { e.preventDefault(); save(v); editor?.view.dom.focus(); editor?.commands.focus('start') } }} />
   )
 }
 
@@ -244,7 +287,7 @@ function Toolbar({ editor, characters, book, toast, onOpenCharacter }) {
     toast(`Ficha de ${n} criada`)
     onOpenCharacter(id, { quiet: true })
   }
-  const chars = Object.values(characters).filter((c) => c.bookId === book.id && !c.deleted).sort((a, b) => a.name.localeCompare(b.name))
+  const chars = Object.values(characters).filter((c) => c.bookId === book.id && !c.deleted).sort((a, b) => (a.name || '').localeCompare(b.name || ''))
   const q = name.trim().toLowerCase()
   const matches = chars.filter((c) => !q || c.name.toLowerCase().includes(q) || String(c.aliases || '').toLowerCase().includes(q))
   const exact = chars.some((c) => c.name.toLowerCase() === q)
@@ -286,7 +329,7 @@ function Toolbar({ editor, characters, book, toast, onOpenCharacter }) {
                 </form>
               )}
               {range && matches.length > 0 && <div className="tiny muted pad">{q ? 'Ou ligar a uma ficha que já existe' : 'Ligar a uma ficha'}</div>}
-              {range && matches.map((c) => <button key={c.id} onClick={() => markWith(c.id)}><span className="avatar sm">{c.name[0]}</span>{c.name}</button>)}
+              {range && matches.map((c) => <button key={c.id} onClick={() => markWith(c.id)}><span className="avatar sm">{(c.name || '?')[0]}</span>{c.name}</button>)}
               <button className="muted" onClick={() => setMentionOpen(false)}>Fechar</button>
             </div>
           )}

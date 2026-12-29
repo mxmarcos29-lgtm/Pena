@@ -31,7 +31,7 @@ export function GoalSummary({ goal, words }) {
         <div className="small">{msg}</div>
         {goal.deadline && goal.mode !== 'max' && st.state === 'andamento' && (
           <div className="small muted">
-            {st.late ? 'O prazo passou' : <>Hoje: <b className={st.todayDone >= st.todayTarget ? 'good' : ''}>{fmt(st.todayDone)} / {fmt(st.todayTarget)}</b> · {st.left} {st.left === 1 ? 'dia de escrita' : 'dias de escrita'} até {new Date(goal.deadline + 'T12:00').toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</>}
+            {st.late ? 'O prazo passou' : st.dayOff ? <>Hoje é dia de folga · {st.left} {st.left === 1 ? 'dia de escrita' : 'dias de escrita'} até o prazo</> : <>Hoje: <b className={st.todayDone >= st.todayTarget ? 'good' : ''}>{fmt(st.todayDone)} / {fmt(st.todayTarget)}</b> · {st.left} {st.left === 1 ? 'dia de escrita' : 'dias de escrita'} até {new Date(goal.deadline + 'T12:00').toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</>}
           </div>
         )}
       </div>
@@ -42,7 +42,7 @@ export function GoalSummary({ goal, words }) {
 export function GoalEditor({ goal, words, onSave }) {
   const [open, setOpen] = useState(false)
   const [g, setG] = useState(() => goal || { target: 3000, mode: 'cerca', deadline: '', skip: [] })
-  const save = () => { onSave(g.target > 0 ? { ...g, target: Number(g.target), deadline: g.deadline || null, dayStart: { date: today(), words } } : null); setOpen(false) }
+  const save = () => { onSave(g.target > 0 ? { ...g, target: Number(g.target), deadline: g.deadline || null, dayStart: goal?.dayStart?.date === today() ? goal.dayStart : { date: today(), words } } : null); setOpen(false) }
   if (!open) {
     return (
       <div className="stack tight">

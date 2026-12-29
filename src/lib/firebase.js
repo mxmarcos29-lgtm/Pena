@@ -7,7 +7,7 @@ import {
   initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, onAuthStateChanged,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut as fbSignOut,
 } from 'firebase/auth'
-import { getFirestore, doc, getDoc, setDoc, onSnapshot, Bytes } from 'firebase/firestore'
+import { getFirestore, doc, getDocFromServer, setDoc, onSnapshot, runTransaction, Bytes } from 'firebase/firestore'
 
 export const configured = !!(config && config.apiKey && config.projectId)
 let app, auth, db
@@ -22,26 +22,26 @@ if (configured) {
 const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) }
 const fromB64 = (b) => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u }
 
-// Converte o documento do Firestore para o formato que o sincronizador usa ({ u: base64 })
-function wrap(snap) {
-  return {
-    exists: () => snap.exists(),
-    data: () => {
-      const d = snap.data()
-      if (!d) return undefined
-      return { u: d.b ? toB64(d.b.toUint8Array()) : d.u, t: d.t }
-    },
-  }
-}
+// Firestore guarda bytes (campo b); o sincronizador trabalha com base64 (campo u)
+const unpackDoc = (d) => { if (!d) return undefined; const { b, ...rest } = d; return b ? { ...rest, u: toB64(b.toUint8Array()) } : rest }
+const packDoc = ({ u, ...rest }) => (u ? { ...rest, b: Bytes.fromUint8Array(fromB64(u)) } : rest)
+const wrap = (snap) => ({ exists: snap.exists(), data: () => unpackDoc(snap.data()), metadata: { fromCache: snap.metadata?.fromCache } })
 
 export function collectionFor(uid) {
   return {
     doc(name) {
       const ref = doc(db, 'users', uid, 'docs', name)
       return {
-        get: async () => wrap(await getDoc(ref)),
-        set: (data) => setDoc(ref, { b: Bytes.fromUint8Array(fromB64(data.u)), t: data.t, v: data.v || 1 }),
-        onSnapshot: (cb) => onSnapshot(ref, (s) => { if (!s.metadata.hasPendingWrites) cb(wrap(s)) }, (e) => console.warn('sync', name, e)),
+        get: async () => wrap(await getDocFromServer(ref)),
+        set: (data) => setDoc(ref, packDoc(data)),
+        // grava só se ninguém gravou desde a leitura (senão o sincronizador lê, junta e tenta de novo)
+        swap: (prev, data) => runTransaction(db, async (tx) => {
+          const cur = await tx.get(ref)
+          if ((cur.exists() ? cur.data().id ?? null : null) !== (prev?.id ?? null)) return false
+          tx.set(ref, packDoc(data))
+          return true
+        }),
+        onSnapshot: (cb, err) => onSnapshot(ref, (s) => { if (!s.metadata.hasPendingWrites) cb(wrap(s)) }, err),
       }
     },
   }

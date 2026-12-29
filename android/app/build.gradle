@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace = "com.mxmarcos.escrita"
+    namespace = "com.mxmarcos.pena"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.mxmarcos.escrita"
+        applicationId "com.mxmarcos.pena"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // número da compilação no GitHub: cada APK novo instala por cima do anterior

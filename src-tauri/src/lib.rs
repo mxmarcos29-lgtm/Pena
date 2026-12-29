@@ -16,5 +16,5 @@ pub fn run() {
       Ok(())
     })
     .run(tauri::generate_context!())
-    .expect("erro ao iniciar o Escrita");
+    .expect("erro ao iniciar o Pena");
 }

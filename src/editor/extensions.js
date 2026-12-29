@@ -93,7 +93,7 @@ export const ParagraphStyle = Extension.create({
           let next = estilo
           if (estilo === 'dialogo' && !dash) tr.insertText('— ', pos + 1)
           if (!estilo && dash) next = 'normal'
-          tr.setNodeMarkup(pos, undefined, { ...n.attrs, estilo: next, recuo: estilo === 'dialogo' ? null : n.attrs.recuo })
+          tr.setNodeMarkup(pos, undefined, { ...n.attrs, estilo: next, recuo: estilo === 'dialogo' && n.attrs.recuo === false ? null : n.attrs.recuo })
         }
         tr.setMeta('noAutoDialog', true)
         return true
@@ -209,12 +209,12 @@ function normalizeDialog(state, ranges, ext) {
     if (m && node.firstChild?.isText) {
       const from = (tr ? tr.mapping.map(pos) : pos) + 1 + m[1].length
       T().insertText('— ', from, from + m[2].length + 1)
-      T().setNodeMarkup(tr.mapping.map(pos), undefined, { ...node.attrs, estilo: 'dialogo', recuo: null })
+      T().setNodeMarkup(tr.mapping.map(pos), undefined, { ...node.attrs, estilo: 'dialogo', recuo: node.attrs.recuo || null })
       if (ext) ext.storage.lastAuto = { pos: tr.mapping.map(pos), at: Date.now() }
       return false
     }
     const dash = DASH_START.test(text)
-    if (dash && !est) T().setNodeMarkup(tr ? tr.mapping.map(pos) : pos, undefined, { ...node.attrs, estilo: 'dialogo', recuo: null })
+    if (dash && !est) T().setNodeMarkup(tr ? tr.mapping.map(pos) : pos, undefined, { ...node.attrs, estilo: 'dialogo', recuo: node.attrs.recuo || null })
     else if (!dash && est === 'dialogo' && (touched || !ranges)) T().setNodeMarkup(tr ? tr.mapping.map(pos) : pos, undefined, { ...node.attrs, estilo: null })
     return false
   })

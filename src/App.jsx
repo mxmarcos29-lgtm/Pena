@@ -3,8 +3,8 @@ import ChapterEditor from './Editor.jsx'
 import { RightPanel } from './Panels.jsx'
 import { Library, Characters, CharacterPage, History, streakOf } from './Views.jsx'
 import { ExportDialog, SettingsDialog } from './Export.jsx'
-import { maps, useMap, useLocal, wsReady, createBook, createChapter, chaptersOf, moveChapter, putItem, historyByDay, today } from './lib/store.js'
-import { onSyncState } from './lib/sync.js'
+import { maps, useMap, useLocal, wsReady, showExamples, createChapter, chaptersOf, moveChapter, putItem, historyByDay, today } from './lib/store.js'
+import { onSyncState, cloud } from './lib/sync.js'
 import { fmt, readingTime, TAGS, tagLabel } from './lib/text.js'
 import { Icon, Menu, Ask, Toasts } from './ui.jsx'
 import { QuickOpen, EditorLook } from './Extras.jsx'
@@ -99,29 +99,23 @@ export default function App() {
     return () => { mq.removeEventListener('change', apply); mo.disconnect() }
   }, [theme])
 
-  // Primeiro uso: cria um livro e um caderno (espera a nuvem para não duplicar)
+  // Primeiro uso: mostra um livro e um caderno de exemplo (dá uma chance à nuvem antes)
   useEffect(() => {
+    let off = null, on = true
     wsReady.then(() => {
       // Já tem textos neste aparelho: abre na hora, sem esperar a nuvem
-      if (Object.keys(maps.books.toJSON()).length > 0) { setLoaded(true); return }
-      let done = false
-      const seed = () => {
-        if (done) return
-        done = true
-        if (Object.keys(maps.books.toJSON()).length === 0) {
-          // ids fixos: se dois aparelhos criarem o livro inicial, eles viram um só ao sincronizar
-          createBook({ title: 'Ideias soltas', kind: 'caderno', id: 'inicial-caderno', chapterId: 'inicial-nota' })
-          const id = createBook({ title: 'Meu livro', kind: 'livro', id: 'inicial-livro', chapterId: 'inicial-cap1' })
-          setBookId(id)
-        }
+      if (!maps.books.isEmpty) { setLoaded(true); return }
+      const open = () => {
+        if (!on) return
+        on = false; off?.(); clearTimeout(t)
+        const id = showExamples()
+        if (id && !bookId) setBookId(id)
         setLoaded(true)
       }
-      const off = onSyncState((s) => {
-        if (s.mode === 'local' || s.mode === 'sem-login') { seed(); setTimeout(() => off && off(), 0) }
-        if (s.mode === 'nuvem' && s.lastSync) { seed(); setTimeout(() => off && off(), 0) }
-      })
-      setTimeout(seed, 8000)
+      const t = setTimeout(open, 8000)
+      off = onSyncState((s) => { if (s.mode === 'local' || s.mode === 'sem-login' || cloud.isConfirmed('ws')) setTimeout(open, 0) })
     })
+    return () => { on = false; off?.() }
   }, [])
 
   const book = bookId && books[bookId] && !books[bookId].deleted ? books[bookId] : null
@@ -151,20 +145,21 @@ export default function App() {
 
   const split = async (c) => {
     if (!editor) return
-    const id = await splitChapter(editor, c, `${c.title} (continuação)`)
+    let id
+    try { id = await splitChapter(editor, c, `${c.title} (continuação)`) } catch (e) { toast('Não deu para dividir: ' + e.message); return }
     if (!id) { toast('Coloque o cursor onde o novo capítulo deve começar'); return }
     toast('Capítulo dividido'); openChapter(id)
   }
   const glue = async (c, next) => {
     if (!editor) return
-    await glueNext(editor, c, next)
+    try { await glueNext(editor, c, next) } catch (e) { toast('Não juntei: ' + e.message); return }
     toast(`“${next.title}” foi juntado a este. Ele ficou na lixeira, e a versão anterior foi salva.`)
   }
   const openCharacter = (id, o = {}) => {
     setCharId(id); setTab('personagem')
     if (wide) { setPanelOpen(true); return }
     // No celular, tocar num nome não cobre o texto: aparece só um atalho para a ficha
-    if (o.fromText) { const c = maps.characters.get(id); toast(c ? c.name : 'Personagem', { label: 'Abrir ficha', on: () => setSheet(true) }); return }
+    if (o.fromText) { const c = maps.characters.get(id); if (!c || c.deleted) { toast('A ficha deste personagem foi excluída'); return } toast(c.name, { label: 'Abrir ficha', on: () => setSheet(true) }); return }
     if (!o.quiet) setSheet(true)
   }
   const openCharPage = (id) => { setPageChar(id); setView('character'); setSheet(false); setDrawer(false) }
@@ -176,9 +171,9 @@ export default function App() {
   const days = historyByDay(history)
   const todayWords = days[today()]?.words || 0
   const syncLabel = !sync.online ? (sync.pending ? `Offline · ${sync.pending} para sincronizar` : 'Offline · salvo no aparelho')
-    : sync.mode === 'nuvem' ? (sync.pending ? 'Sincronizando…' : sync.error ? 'Erro ao sincronizar, tentando de novo' : 'Sincronizado')
+    : sync.mode === 'nuvem' ? (sync.error ? 'Salvo no aparelho · nuvem fora do ar, tentando de novo' : sync.pending ? 'Sincronizando…' : sync.downloading ? `Baixando ${sync.downloading} ${sync.downloading === 1 ? 'texto' : 'textos'}…` : 'Sincronizado')
     : sync.mode === 'local' ? 'Salvo só neste aparelho' : sync.mode === 'sem-login' ? 'Entre para sincronizar' : 'Conectando…'
-  const syncClass = !sync.online ? 'off' : sync.error ? 'err' : sync.mode === 'nuvem' ? (sync.pending ? 'busy' : 'ok') : 'local'
+  const syncClass = !sync.online ? 'off' : sync.error ? 'err' : sync.mode === 'nuvem' ? (sync.pending || sync.downloading ? 'busy' : 'ok') : 'local'
 
   const three = wide && cols === 3 && view !== 'library'
   const sidebar = book && (
@@ -197,7 +192,7 @@ export default function App() {
     <div className={'app' + (focusMode ? ' is-focus' : '') + (wide ? ' wide' : ' narrow')}>
       <header className="topbar">
         {!wide && book && view !== 'library' && <button className="icon-btn" aria-label="Capítulos" onClick={() => setDrawer(true)}><Icon n="menu" /></button>}
-        <button className="brand" onClick={() => setView('library')} aria-label="Ir para a biblioteca"><span className="logo">E</span>{wide && <span>Escrita</span>}</button>
+        <button className="brand" onClick={() => setView('library')} aria-label="Ir para a biblioteca"><span className="logo">P</span>{wide && <span>Pena</span>}</button>
         {wide && book && view !== 'library' && (
           <div className="crumbs"><span>{book.title}</span>{inEditor && <><span className="slash">/</span><b>{chapter.title}</b></>}</div>
         )}

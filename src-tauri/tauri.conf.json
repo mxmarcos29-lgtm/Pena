@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Escrita",
-  "version": "1.0.0",
-  "identifier": "com.mxmarcos.escrita",
+  "productName": "Pena",
+  "version": "1.1.0",
+  "identifier": "com.mxmarcos.pena",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Escrita",
+        "title": "Pena",
         "width": 1280,
         "height": 820,
         "minWidth": 420,

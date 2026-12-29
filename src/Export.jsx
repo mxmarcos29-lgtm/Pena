@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { PRESETS, buildPdf } from './lib/pdf.js'
-import { chapterJSON, chapterDoc } from './lib/docs.js'
+import { chapterJSON, chapterDoc, ensureChapter, versionDocFor } from './lib/docs.js'
+import { toMarkdown } from './lib/texto-puro.js'
 import { chaptersOf, maps, wsDoc, setSetting, Y } from './lib/store.js'
 import { analyze } from './lib/text.js'
 import { Modal } from './ui.jsx'
@@ -42,21 +43,14 @@ export function ExportDialog({ book, chapters, settings, onClose, toast }) {
     }
   }
   const exportText = async (kind) => {
-    const out = [`# ${book.title}`, '']
-    for (const c of chosen) {
-      const json = await chapterJSON(c.id)
-      out.push(`## ${c.title}`, '')
-      for (const n of json.content || []) {
-        const t = (n.content || []).map((x) => {
-          let s = x.text || ''
-          if (kind === 'md') for (const m of x.marks || []) { if (m.type === 'bold') s = `**${s}**`; if (m.type === 'italic') s = `*${s}*` }
-          return s
-        }).join('')
-        out.push(n.type === 'horizontalRule' ? '* * *' : n.type === 'heading' ? `### ${t}` : t, '')
-      }
-    }
-    await saveFile(`${safeName(book.title)}.${kind}`, new Blob([out.join('\n')], { type: 'text/plain;charset=utf-8' }))
-    toast('Arquivo salvo')
+    try {
+      setBusy('Preparando capítulos…')
+      const out = [`# ${book.title}`]
+      if (opt.author) out.push(opt.author)
+      for (const c of chosen) out.push(`## ${c.title}`, toMarkdown(await chapterJSON(c.id)))
+      const ok = await saveFile(`${safeName(book.title)}.${kind}`, new Blob([out.join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' }))
+      if (ok) toast('Arquivo salvo')
+    } catch (e) { toast('Não consegui exportar: ' + (e?.message || e)) } finally { setBusy('') }
   }
   return (
     <Modal title="Exportar" onClose={onClose} wide>
@@ -101,25 +95,40 @@ export function ExportDialog({ book, chapters, settings, onClose, toast }) {
 }
 
 // ---------- Ajustes: tema, autor, sincronização, backup ----------
-export const APP_VERSION = '1.0 (06/12/2026)'
+export const APP_VERSION = '1.1 (29/12/2026)'
 
 export function SettingsDialog({ settings, sync, theme, setTheme, onClose, toast }) {
+  const [busy, setBusy] = useState('')
   const backup = async () => {
-    const data = { app: 'escrita', v: 1, at: new Date().toISOString(), ws: maps.books.doc ? toB64local(Y.encodeStateAsUpdate(wsDoc)) : null, chapters: {} }
-    for (const id of Object.keys(maps.chapters.toJSON())) {
-      const d = chapterDoc(id); await d.ready
-      data.chapters[id] = toB64local(Y.encodeStateAsUpdate(d.ydoc))
-    }
-    if (await saveFile(`backup-escrita-${new Date().toISOString().slice(0, 10)}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }))) toast('Backup salvo')
+    setBusy('Juntando tudo…')
+    try {
+      const data = { app: 'pena', v: 2, at: new Date().toISOString(), ws: toB64local(Y.encodeStateAsUpdate(wsDoc)), chapters: {}, versions: {} }
+      const missing = []
+      for (const [id, c] of Object.entries(maps.chapters.toJSON())) {
+        try { data.chapters[id] = toB64local(Y.encodeStateAsUpdate((await ensureChapter(id)).ydoc)) } catch { missing.push(c.title) }
+        const v = await versionDocFor(id)
+        if (v.getArray('list').length) data.versions[id] = toB64local(Y.encodeStateAsUpdate(v))
+      }
+      // um backup incompleto precisa avisar que está incompleto
+      if (missing.length) { toast(`Backup não feito: ${missing.length === 1 ? `“${missing[0]}” ainda não foi baixado` : `${missing.length} capítulos ainda não foram baixados`} neste aparelho. Conecte à internet e tente de novo.`); return }
+      const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      if (await saveFile(`backup-pena-${day}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }))) toast('Backup salvo')
+    } catch (e) { toast('Não consegui fazer o backup: ' + (e?.message || e)) } finally { setBusy('') }
   }
   const restore = async (file) => {
+    setBusy('Importando…')
     try {
-      const data = JSON.parse(await file.text())
-      if (data.app !== 'escrita') throw new Error('arquivo não é um backup do app')
-      Y.applyUpdate(wsDoc, fromB64local(data.ws))
+      let data
+      try { data = JSON.parse(await file.text()) } catch { throw new Error('o arquivo não é um backup do app') }
+      if (!['pena', 'escrita'].includes(data.app) || !data.ws) throw new Error('o arquivo não é um backup do app')
+      // confere tudo antes de mexer nos dados
+      const check = (b) => { const t = new Y.Doc(); Y.applyUpdate(t, fromB64local(b)); t.destroy() }
+      try { check(data.ws); Object.values(data.chapters || {}).forEach(check); Object.values(data.versions || {}).forEach(check) } catch { throw new Error('o arquivo está danificado') }
       for (const [id, u] of Object.entries(data.chapters || {})) { const d = chapterDoc(id); await d.ready; Y.applyUpdate(d.ydoc, fromB64local(u)) }
+      for (const [id, u] of Object.entries(data.versions || {})) Y.applyUpdate(await versionDocFor(id), fromB64local(u))
+      Y.applyUpdate(wsDoc, fromB64local(data.ws))
       toast('Backup mesclado com seus dados')
-    } catch (e) { toast('Não deu para importar: ' + e.message) }
+    } catch (e) { toast('Não deu para importar: ' + e.message) } finally { setBusy('') }
   }
   return (
     <Modal title="Ajustes" onClose={onClose}>
@@ -132,10 +141,10 @@ export function SettingsDialog({ settings, sync, theme, setTheme, onClose, toast
         )}
         <div className="label">Backup</div>
         <div className="row wrap">
-          <button className="btn" onClick={backup}>Baixar backup completo</button>
-          <label className="btn">Importar backup<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files[0] && restore(e.target.files[0])} /></label>
+          <button className="btn" disabled={!!busy} onClick={backup}>{busy || 'Baixar backup completo'}</button>
+          <label className="btn">Importar backup<input type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f) }} /></label>
         </div>
-        <p className="tiny muted">Importar junta o backup com o que já existe; não apaga nada.</p>
+        <p className="tiny muted">O backup leva livros, capítulos, fichas, histórico e versões. Importar junta com o que já existe; não apaga nada.</p>
         <div className="label">Atalhos</div>
         <table className="keys"><tbody>
           <tr><td>Alt + 1 / 2 / 3 / 4</td><td>Ideia / Provisório / Revisar / Pesquisar</td></tr>

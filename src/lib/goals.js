@@ -34,8 +34,10 @@ export function goalStatus(goal, words) {
     const restFromStart = Math.max(0, t - start)
     todayTarget = left > 0 ? Math.ceil(restFromStart / left) : restFromStart
   }
-  const late = goal.deadline && left === 0 && state === 'andamento'
-  return { pct, state, left, remaining, todayTarget, todayDone, late }
+  const past = goal.deadline && goal.deadline < today()
+  const late = past && state === 'andamento'
+  const dayOff = !past && (goal.skip || []).includes(new Date().getDay())
+  return { dayOff, pct, state, left, remaining, todayTarget, todayDone, late }
 }
 
 // Guarda a contagem no começo do dia, para calcular a meta de hoje

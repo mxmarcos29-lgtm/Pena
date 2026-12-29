@@ -1,6 +1,6 @@
 {
-  "name": "escrita",
-  "version": "1.0.0",
+  "name": "pena",
+  "version": "1.1.0",
   "description": "",
   "scripts": {
     "dev": "vite",

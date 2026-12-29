@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { lookup, matchCase } from './lib/thesaurus.js'
-import { repetitions, tagLabel, TAGS, fmt, ago, readingTime } from './lib/text.js'
+import { countWords, repetitions, tagLabel, TAGS, fmt, plural, ago, readingTime } from './lib/text.js'
 import { versionsOf, saveVersion, versionContent } from './lib/docs.js'
+import { toPlain } from './lib/texto-puro.js'
 import { maps, putItem, createCharacter, createKeyword, toggleChapterKeyword } from './lib/store.js'
 import { Icon } from './ui.jsx'
 import { GoalEditor } from './Goals.jsx'
@@ -46,7 +47,7 @@ function Overview({ editor, stats, chapter, keywords }) {
       <div className="stat-grid">{rows.map(([l, v]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}</div>
       <div><div className="label">Meta do capítulo</div><GoalEditor key={chapter.id} goal={chapter.goal} words={w} onSave={(goal) => putItem(maps.chapters, chapter.id, { goal })} /></div>
       <div><div className="label">Palavras-chave</div><KeywordPicker chapter={chapter} keywords={keywords} /></div>
-      <div><div className="label">Notas do capítulo</div><ChapterNotes chapter={chapter} /></div>
+      <div><div className="label">Notas do capítulo</div><ChapterNotes key={chapter.id} chapter={chapter} /></div>
       <div>
         <div className="label">Estrutura</div>
         {heads.length === 0 && <p className="muted small">Os títulos de seção do capítulo aparecem aqui. Crie um digitando <code>## </code> no começo da linha.</p>}
@@ -79,9 +80,13 @@ export function KeywordPicker({ chapter, keywords }) {
 function ChapterNotes({ chapter }) {
   const [v, setV] = useState(chapter.notes || '')
   const t = useRef(null)
-  useEffect(() => setV(chapter.notes || ''), [chapter.id]) // não sobrescreve enquanto digita
-  const save = (val) => { clearTimeout(t.current); t.current = setTimeout(() => { if ((maps.chapters.get(chapter.id)?.notes || '') !== val) putItem(maps.chapters, chapter.id, { notes: val }) }, 700) }
-  return <textarea className="notes" rows={5} value={v} placeholder="Anotações que não entram no texto: o que essa cena precisa mostrar, dúvidas, pesquisa…" onChange={(e) => { setV(e.target.value); save(e.target.value) }} aria-label="Notas do capítulo" />
+  const focused = useRef(false)
+  // notas vindas de outro aparelho aparecem, menos enquanto você digita aqui
+  useEffect(() => { if (!focused.current) setV(chapter.notes || '') }, [chapter.notes])
+  const save = (val) => { if ((maps.chapters.get(chapter.id)?.notes || '') !== val) putItem(maps.chapters, chapter.id, { notes: val }) }
+  return <textarea className="notes" rows={5} value={v} placeholder="Anotações que não entram no texto: o que essa cena precisa mostrar, dúvidas, pesquisa…" aria-label="Notas do capítulo"
+    onFocus={() => { focused.current = true }} onBlur={() => { focused.current = false; clearTimeout(t.current); save(v) }}
+    onChange={(e) => { const val = e.target.value; setV(val); clearTimeout(t.current); t.current = setTimeout(() => save(val), 600) }} />
 }
 
 // ---------- Dicionário e sinônimos ----------
@@ -168,14 +173,14 @@ function Synonyms({ editor, stats }) {
 
 // ---------- Personagem ----------
 function CharacterPanel({ editor, book, characters, charId, setCharId, toast, onOpenPage }) {
-  const list = Object.values(characters).filter((c) => book && c.bookId === book.id && !c.deleted).sort((a, b) => a.name.localeCompare(b.name))
-  const c = charId && characters[charId]
+  const list = Object.values(characters).filter((c) => book && c.bookId === book.id && !c.deleted).sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+  const c = charId && characters[charId] && !characters[charId].deleted ? characters[charId] : null
   if (!c) {
     return (
       <div className="stack">
         <NewCharacter book={book} onCreated={setCharId} toast={toast} />
         <p className="muted small">Também dá para criar direto do texto: toque no nome e use <b>@</b> na barra. Toque num nome marcado para abrir a ficha aqui.</p>
-        {list.map((x) => <button key={x.id} className="char-row" onClick={() => setCharId(x.id)}><span className="avatar">{x.name[0]}</span><span>{x.name}</span></button>)}
+        {list.map((x) => <button key={x.id} className="char-row" onClick={() => setCharId(x.id)}><span className="avatar">{(x.name || '?')[0]}</span><span>{x.name}</span></button>)}
       </div>
     )
   }
@@ -198,7 +203,7 @@ function CharacterPanel({ editor, book, characters, charId, setCharId, toast, on
   return (
     <div className="stack">
       <button className="link-btn" onClick={() => setCharId(null)}>← Todos os personagens</button>
-      <div className="char-head"><span className="avatar lg">{c.name[0]}</span><div><div className="word-head">{c.name}</div><div className="muted small">{c.role || 'sem papel definido'}</div></div></div>
+      <div className="char-head"><span className="avatar lg">{(c.name || '?')[0]}</span><div><div className="word-head">{c.name}</div><div className="muted small">{c.role || 'sem papel definido'}</div></div></div>
       <CharacterFields c={c} compact />
       <button className="btn" onClick={markAll}>Marcar “{c.name}” em todo o capítulo</button>
       <button className="btn ghost" onClick={() => onOpenPage(c.id)}>Abrir ficha completa</button>
@@ -337,7 +342,7 @@ function Versions({ editor, chapter, toast }) {
     arr.observe(f)
     return () => arr.unobserve(f)
   }, [chapter.id])
-  const words = () => (editor ? editor.state.doc.textContent.split(/\s+/).filter(Boolean).length : 0)
+  const words = () => (editor ? countWords(editor.state.doc.textBetween(0, editor.state.doc.content.size, ' ', ' ')) : 0)
   const save = async () => {
     if (!editor) return
     await saveVersion(chapter.id, editor.getJSON(), { label: label.trim(), words: words() })
@@ -346,13 +351,13 @@ function Versions({ editor, chapter, toast }) {
   const show = async (v) => {
     if (preview?.id === v.id) { setPreview(null); return }
     const json = await versionContent(v)
-    const text = (json.content || []).map((n) => (n.content || []).map((x) => x.text || '').join('')).join('\n\n')
+    const text = toPlain(json)
     setPreview({ id: v.id, text, json })
   }
   const restore = async (v) => {
     const json = await versionContent(v)
     await saveVersion(chapter.id, editor.getJSON(), { label: 'Antes de restaurar', words: words() })
-    editor.commands.setContent(json)
+    editor.chain().setMeta('naoContar', true).setContent(json).run()
     setConfirm(null); toast('Versão restaurada. A anterior ficou salva.')
   }
   return (
@@ -368,7 +373,7 @@ function Versions({ editor, chapter, toast }) {
           <div className="row between">
             <button className="version-main" onClick={() => show(v)}>
               <b>{v.label || (v.auto ? 'Automática' : 'Versão')}</b>
-              <span className="muted small">{new Date(v.ts).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · {fmt(v.words)} palavras{list[i + 1] ? ` · ${v.words - list[i + 1].words >= 0 ? '+' : ''}${fmt(v.words - list[i + 1].words)}` : ''}</span>
+              <span className="muted small">{new Date(v.ts).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · {plural(v.words, 'palavra', 'palavras')}{list[i + 1] ? ` · ${v.words - list[i + 1].words >= 0 ? '+' : ''}${fmt(v.words - list[i + 1].words)}` : ''}</span>
             </button>
             {confirm === v.id
               ? <span className="row"><button className="btn small danger" onClick={() => restore(v)}>Confirmar</button><button className="btn small" onClick={() => setConfirm(null)}>Não</button></span>

@@ -80,6 +80,8 @@ function blocks(doc, p, opt, H) {
       out.push({ stack: blocks(n, { ...p, indent: 0 }, opt, H), italics: true, margin: [24, 4, 24, 8] })
     } else if (n.type === 'horizontalRule') {
       out.push({ text: '*   *   *', alignment: 'center', margin: [0, 10, 0, 10] }); first = true
+    } else if (n.type === 'codeBlock') {
+      out.push({ text: inlineRuns(n.content, opt, H), ...base, alignment: 'left' }); first = false
     } else if (n.type === 'bulletList' || n.type === 'orderedList') {
       const items = (n.content || []).map((li) => ({ stack: blocks(li, { ...p, indent: 0 }, opt, H) }))
       out.push({ [n.type === 'bulletList' ? 'ul' : 'ol']: items, margin: [0, 2, 0, 6] })

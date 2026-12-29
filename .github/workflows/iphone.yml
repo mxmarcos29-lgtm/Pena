@@ -21,8 +21,8 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Guardar app do simulador
-        run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/Escrita-simulador.zip" App.app
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/Pena-simulador.zip" App.app
       - uses: actions/upload-artifact@v4
         with:
-          name: escrita-iphone-simulador
-          path: Escrita-simulador.zip
+          name: pena-iphone-simulador
+          path: Pena-simulador.zip

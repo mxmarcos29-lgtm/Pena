@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { maps, putItem, createBook, chaptersOf, createCharacter, historyByDay, today, setSetting } from './lib/store.js'
-import { fmt, ago, TAGS } from './lib/text.js'
+import { fmt, plural, ago, TAGS } from './lib/text.js'
 import { CharacterFields } from './Panels.jsx'
 import { Icon, Menu, Ask } from './ui.jsx'
 
@@ -58,7 +58,7 @@ export function Library({ books, chapters, history, settings, onOpenBook, toast,
                 <span className="book-info">
                   <span className="tiny upper muted">{b.kind === 'caderno' ? 'Caderno' : 'Livro'} · {ago(s.last) || 'novo'}</span>
                   <span className="book-title">{b.title}</span>
-                  <span className="small muted">{fmt(s.words)} palavras · {s.n} {b.kind === 'caderno' ? (s.n === 1 ? 'nota' : 'notas') : (s.n === 1 ? 'capítulo' : 'capítulos')}</span>
+                  <span className="small muted">{plural(s.words, 'palavra', 'palavras')} · {s.n} {b.kind === 'caderno' ? (s.n === 1 ? 'nota' : 'notas') : (s.n === 1 ? 'capítulo' : 'capítulos')}</span>
                   {s.week > 0 && <span className="small good">+{fmt(s.week)} nos últimos 7 dias</span>}
                 </span>
               </button>
@@ -114,12 +114,12 @@ export function Characters({ book, characters, chapters, onOpen }) {
       <div className="char-grid">
         {list.map((c) => (
           <button key={c.id} className="char-card" onClick={() => onOpen(c.id)}>
-            <span className="avatar lg">{c.name[0]}</span>
+            <span className="avatar lg">{(c.name || '?')[0]}</span>
             <span className="grow">
               <span className="book-title">{c.name}</span>
-              <span className="small muted block">{[c.role, c.age && `${c.age} anos`].filter(Boolean).join(' · ') || 'Ficha em branco'}</span>
+              <span className="small muted block">{[c.role, c.age && (/^\d+$/.test(c.age.trim()) ? `${c.age.trim()} ${c.age.trim() === '1' ? 'ano' : 'anos'}` : c.age)].filter(Boolean).join(' · ') || 'Ficha em branco'}</span>
             </span>
-            <span className="small muted">{fmt(mentions(c.id))} menções</span>
+            <span className="small muted">{plural(mentions(c.id), 'menção', 'menções')}</span>
           </button>
         ))}
       </div>
@@ -139,7 +139,7 @@ export function CharacterPage({ c, book, chapters, onBack, onOpenChapter }) {
   return (
     <div className="view narrow">
       <button className="link-btn" onClick={onBack}>← Personagens</button>
-      <div className="char-head big"><span className="avatar xl">{c.name[0]}</span><div><h1>{c.name}</h1><div className="muted">{book.title}</div></div></div>
+      <div className="char-head big"><span className="avatar xl">{(c.name || '?')[0]}</span><div><h1>{c.name}</h1><div className="muted">{book.title}</div></div></div>
       <div className="stat-row">
         <div className="stat"><b>{fmt(total)}</b><span>menções</span></div>
         <div className="stat"><b>{per.filter((p) => p.n).length}</b><span>capítulos</span></div>
@@ -192,7 +192,7 @@ export function History({ history, books, chapters, settings }) {
         <div className="stat"><b>{best ? `${best[0]}h` : '—'}</b><span>horário que mais rende</span></div>
       </div>
       <div className="card">
-        <div className="row between"><div className="label">Últimos 14 dias</div><div className="small muted">{Math.round(secs / 60)} min escrevendo na semana · melhor dia: {fmt(best7)}</div></div>
+        <div className="row between"><div className="label">Últimos 14 dias</div><div className="small muted">{secs > 0 && secs < 60 ? 'menos de 1' : Math.round(secs / 60)} min escrevendo na semana · melhor dia: {fmt(best7)}</div></div>
         <div className="bars tall" role="img" aria-label="Palavras por dia">
           {goal > 0 && <div className="goal-line" style={{ bottom: `${(goal / max) * 100}%` }}><span>meta {fmt(goal)}</span></div>}
           {last14.map((x) => <div key={x.date} className="bar-col" title={`${x.date}: ${x.words}`}><span style={{ height: `${Math.max(2, (x.words / max) * 100)}%` }} className={x.words ? '' : 'zero'} /></div>)}
@@ -216,7 +216,7 @@ export function History({ history, books, chapters, settings }) {
       </div>
       <div className="card">
         <div className="label">Tamanho dos projetos</div>
-        {totalBooks.map(({ b, w }) => <div key={b.id} className="row between rep-row static"><span>{b.title}</span><span className="muted">{fmt(w)} palavras</span></div>)}
+        {totalBooks.map(({ b, w }) => <div key={b.id} className="row between rep-row static"><span>{b.title}</span><span className="muted">{plural(w, 'palavra', 'palavras')}</span></div>)}
       </div>
     </div>
   )

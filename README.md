@@ -1,4 +1,4 @@
-# Escrita — app de escrita de livros
+# Pena — app de escrita de livros
 
 Um código só, quatro apps: **Windows e Mac** (Tauri) e **Android e iPhone** (Capacitor).
 Também roda como página dentro do Claude (artifact).
@@ -10,10 +10,10 @@ No GitHub, abra **Actions**, clique na execução mais recente (com o ✓ verde)
 
 | Arquivo | Sistema | Como instalar |
 |---|---|---|
-| `escrita-windows` | Windows | Abra o `.exe`. Se aparecer "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo** (o app ainda não tem certificado pago). |
-| `escrita-mac` | Mac | Abra o `.dmg` e arraste o Escrita para Aplicativos. Na primeira vez, clique com o botão direito no app › **Abrir** (ainda sem assinatura da Apple). |
-| `escrita-android` | Android | Passe o `Escrita.apk` para o celular e abra. Permita "instalar apps desconhecidos" quando pedir. As próximas versões instalam por cima, sem perder nada. |
-| `escrita-iphone-simulador` | iPhone | Só confere que o app compila. Para instalar num iPhone, veja abaixo. |
+| `pena-windows` | Windows | Abra o `.exe`. Se aparecer "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo** (o app ainda não tem certificado pago). |
+| `pena-mac` | Mac | Abra o `.dmg` e arraste o Pena para Aplicativos. Na primeira vez, clique com o botão direito no app › **Abrir** (ainda sem assinatura da Apple). |
+| `pena-android` | Android | Passe o `Pena.apk` para o celular e abra. Permita "instalar apps desconhecidos" quando pedir. As próximas versões instalam por cima, sem perder nada. |
+| `pena-iphone-simulador` | iPhone | Só confere que o app compila. Para instalar num iPhone, veja abaixo. |
 
 ### iPhone
 
@@ -29,6 +29,10 @@ Até lá, a versão web (artifact) funciona no iPhone pelo navegador.
 - Os textos ficam **sempre salvos no aparelho** e funcionam sem internet.
 - Com login (Ajustes › Conta), cada capítulo vai para o Firestore em `users/{seu id}/docs`.
 - Edições feitas offline em aparelhos diferentes **se juntam** (Yjs), sem uma apagar a outra.
+- Antes de enviar, o app confere o que está na nuvem e junta com o que há no aparelho; ele nunca grava por cima sem conferir.
+- Capítulos muito grandes são divididos em partes (o Firestore aceita até 1 MB por registro).
+- Todos os capítulos são baixados em segundo plano, para ler e escrever sem internet.
+- Cada conta tem o seu espaço no aparelho: entrar com outra conta não mistura os textos.
 - A configuração do projeto fica em `firebase.config.json`. Ela não é secreta: quem protege os dados são as **regras do Firestore**, que deixam cada conta ler só os próprios documentos.
 
 ## Trazer os textos da versão do Claude
@@ -39,7 +43,7 @@ Até lá, a versão web (artifact) funciona no iPhone pelo navegador.
 ## Assinatura do Android
 
 O APK é assinado com uma chave fixa guardada nos segredos do repositório (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
-**Guarde uma cópia da chave (`escrita.keystore`) e da senha fora do GitHub.** Sem ela, não dá para atualizar o app depois de publicado na Play Store.
+**Guarde uma cópia da chave (`pena.keystore`) e da senha fora do GitHub.** Sem ela, não dá para atualizar o app depois de publicado na Play Store.
 
 ## Rodar no computador (desenvolvimento)
 
@@ -73,6 +77,19 @@ android/, ios/       apps de celular (Capacitor)
 .github/workflows/   compilação automática dos quatro apps
 tests/               testes do fluxo de escrita (Playwright)
 ```
+
+## Testes
+
+Com o app compilado (`npm run build && npx vite preview --port 4173`), rode os arquivos de `tests/` (Python + Playwright):
+
+- `r1_nuvem.py`: sincronização contra uma nuvem simulada com os limites reais (dois aparelhos, offline, capítulo gigante)
+- `r2_escrita.py`: fluxo de escrita, versões, backup, exportação, duas abas
+- `r4_contas.py`: troca de conta no mesmo aparelho (usa `npx vite --port 5173`)
+- `teste_*.py`: diálogo, estilos, metas, revisão, teclado de celular, capítulo longo
+
+## Direitos
+
+© 2026 Marcos Cardoso. Todos os direitos reservados. O código está visível, mas não há licença de uso, cópia ou distribuição.
 
 ## Licenças de terceiros
 

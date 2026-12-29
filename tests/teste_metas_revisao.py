@@ -15,7 +15,7 @@ with sync_playwright() as p:
     pg.get_by_role('tab', name='Geral').click(); pg.wait_for_timeout(200)
     pg.get_by_role('button', name='Definir meta').click()
     pg.get_by_label('Palavras').fill('2000')
-    pg.get_by_label('Prazo (opcional)').fill('2026-12-20')
+    pg.get_by_label('Prazo (opcional)').fill('2027-01-20')
     pg.get_by_role('button', name='Dom').click()
     pg.get_by_role('button', name='Salvar meta').click(); pg.wait_for_timeout(500)
     pg.screenshot(path='/tmp/wg.png'); print('goal panel:', pg.locator('.rpanel-body').inner_text()[:400].replace('\n',' | ')); print('errs so far', errs)

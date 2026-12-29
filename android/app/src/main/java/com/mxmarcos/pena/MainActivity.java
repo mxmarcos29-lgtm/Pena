@@ -1,4 +1,4 @@
-package com.mxmarcos.escrita;
+package com.mxmarcos.pena;
 
 import com.getcapacitor.BridgeActivity;
 

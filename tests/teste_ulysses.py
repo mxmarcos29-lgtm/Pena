@@ -10,7 +10,7 @@ with sync_playwright() as p:
     pg.keyboard.type('O envelope estava úmido. Tomás o segurava com as duas mãos.'); pg.keyboard.press('Enter')
     pg.keyboard.type('Segunda parte que vai virar outro capítulo.')
     pg.wait_for_timeout(1000)
-    pg.get_by_role('tab', name='Visão geral').click(); pg.wait_for_timeout(300)
+    pg.get_by_role('tab', name='Geral').click(); pg.wait_for_timeout(300)
     pg.get_by_label('Nova palavra-chave').fill('flashback'); pg.keyboard.press('Enter'); pg.wait_for_timeout(200)
     pg.get_by_label('Nova palavra-chave').fill('Parte 1'); pg.keyboard.press('Enter'); pg.wait_for_timeout(200)
     pg.get_by_label('Notas do capítulo').fill('Mostrar que Helena ainda não abriu a carta.'); pg.wait_for_timeout(1000)
@@ -18,7 +18,7 @@ with sync_playwright() as p:
     print('stats:', pg.locator('.stat-grid').inner_text().replace('\n',' '))
     pg.screenshot(path='/tmp/u1.png')
     # ajustes do editor
-    pg.get_by_label('Ajustes do editor').click(); pg.wait_for_timeout(200)
+    pg.get_by_role('button', name='Ajustes do editor').click(); pg.wait_for_timeout(200)
     pg.get_by_role('button', name='Clássica').click(); pg.get_by_label('Aumentar').click(); pg.get_by_text('Modo página').click(); pg.wait_for_timeout(300)
     pg.screenshot(path='/tmp/u2.png')
     pg.keyboard.press('Escape'); pg.mouse.click(700,850)

@@ -46,6 +46,8 @@ export function repetitions(text, limit = 8) {
 }
 
 export const fmt = (n) => (n || 0).toLocaleString('pt-BR')
+// "1 palavra", "2 palavras"
+export const plural = (n, um, varios) => `${fmt(n)} ${(n || 0) === 1 ? um : varios}`
 export function readingTime(words) { const m = Math.round(words / 230); return m < 1 ? 'menos de 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 export function ago(ts) {
   if (!ts) return ''

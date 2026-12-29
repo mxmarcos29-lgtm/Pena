@@ -4,7 +4,9 @@
 import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { cloud } from './sync.js'
+import { cloud, pendingDocs, setDownloading } from './sync.js'
+import { Items } from './items.js'
+import { dbName, SPACE } from './space.js'
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
@@ -18,7 +20,7 @@ export const deviceId = (() => {
 
 // ---------- canal entre abas do mesmo navegador ----------
 let bc = null
-try { bc = new BroadcastChannel('escrita-sync') } catch { /* sem suporte */ }
+try { bc = new BroadcastChannel('escrita-sync' + SPACE) } catch { /* sem suporte */ }
 const openDocs = new Map() // nome -> { ydoc, persistence, ready }
 
 if (bc) {
@@ -34,7 +36,7 @@ export function openDoc(name) {
   if (openDocs.has(name)) return openDocs.get(name)
   const ydoc = new Y.Doc()
   let persistence = null
-  try { persistence = new IndexeddbPersistence('escrita:' + name, ydoc) } catch { persistence = null }
+  try { persistence = new IndexeddbPersistence(dbName(name), ydoc); persistence._isPersist = true } catch { persistence = null }
   const ready = new Promise((resolve) => {
     if (!persistence) return resolve()
     let done = false
@@ -43,7 +45,8 @@ export function openDoc(name) {
     setTimeout(finish, 4000) // IndexedDB bloqueado: segue só na memória
   })
   ydoc.on('update', (update, origin) => {
-    if (origin !== 'bc' && bc) { try { bc.postMessage({ name, update }) } catch {} }
+    // só o que nasceu aqui vai para as outras abas (não o que foi lido do aparelho)
+    if (origin !== 'bc' && origin !== persistence && bc) { try { bc.postMessage({ name, update }) } catch {} }
   })
   const entry = { name, ydoc, persistence, ready }
   openDocs.set(name, entry)
@@ -56,17 +59,18 @@ const ws = openDoc('ws')
 export const wsDoc = ws.ydoc
 export const wsReady = ws.ready
 export const maps = {
-  books: wsDoc.getMap('books'),
-  chapters: wsDoc.getMap('chapters'),
-  characters: wsDoc.getMap('characters'),
+  books: new Items(wsDoc, 'books'),
+  chapters: new Items(wsDoc, 'chapters'),
+  characters: new Items(wsDoc, 'characters'),
+  keywords: new Items(wsDoc, 'keywords'),
   history: wsDoc.getMap('history'),
   settings: wsDoc.getMap('settings'),
-  keywords: wsDoc.getMap('keywords'),
 }
 
-// Hook: lê um Y.Map como objeto simples e re-renderiza quando muda.
+// Hook: lê uma coleção como objeto simples e re-renderiza quando muda.
 const cache = new WeakMap()
 function snapshotOf(map) {
+  if (map instanceof Items) return map.toJSON()
   let c = cache.get(map)
   if (!c) { c = { v: map.toJSON() }; cache.set(map, c); map.observe(() => { c.v = map.toJSON() }) }
   return c.v
@@ -78,31 +82,58 @@ export function useMap(map) {
   )
 }
 
-export function putItem(map, id, patch) {
-  const cur = map.get(id) || {}
-  map.set(id, { ...cur, ...patch, id, updatedAt: Date.now() })
-}
+export function putItem(map, id, patch) { return map.patch(id, patch) }
 export const getItem = (map, id) => map.get(id)
+
+// ---------- primeiro uso ----------
+// O livro e o caderno de exemplo são "virtuais": só viram dados quando a pessoa mexe neles.
+// Assim, entrar na conta num aparelho novo não cria "Meu livro" por cima do que já existe na nuvem.
+const SEED = { book: 'ini-' + deviceId + '-livro', cap: 'ini-' + deviceId + '-cap1', note: 'ini-' + deviceId + '-caderno', n1: 'ini-' + deviceId + '-nota1' }
+let seeding = false
+export function showExamples() {
+  if (!maps.books.isEmpty) return null
+  const base = { words: 0, chars: 0, tags: {}, mentions: {}, status: 'rascunho', createdAt: 1, order: 1 }
+  maps.books.setVirtual({
+    [SEED.book]: { id: SEED.book, title: 'Meu livro', kind: 'livro', color: COVERS[1], createdAt: 1, archived: false },
+    [SEED.note]: { id: SEED.note, title: 'Ideias soltas', kind: 'caderno', color: COVERS[0], createdAt: 1, archived: false },
+  })
+  maps.chapters.setVirtual({
+    [SEED.cap]: { id: SEED.cap, bookId: SEED.book, title: 'Capítulo 1', ...base },
+    [SEED.n1]: { id: SEED.n1, bookId: SEED.note, title: 'Nota 1', ...base },
+  })
+  return SEED.book
+}
+function hideExamples() { maps.books.setVirtual({}); maps.chapters.setVirtual({}) }
+function keepExamples() {
+  if (seeding || !Object.keys(maps.books.virtual).length) return
+  seeding = true
+  for (const m of [maps.books, maps.chapters]) for (const [id, it] of Object.entries(m.virtual)) for (const [k, v] of Object.entries(it)) if (k !== 'id') m.fields.set(id + '|' + k, v)
+  hideExamples()
+  seeding = false
+}
+for (const m of [maps.books, maps.chapters, maps.characters]) m.beforeWrite = keepExamples
+// chegaram livros da nuvem e ninguém mexeu nos exemplos: eles somem
+maps.books.observe(() => { if (!seeding && !maps.books.isEmpty && Object.keys(maps.books.virtual).length) hideExamples() })
 
 // ---------- ações ----------
 const COVERS = ['#1E2A4A', '#B4532A', '#1F5E50', '#5B3A6E', '#7A6A2E', '#2F4858', '#8C2F39']
 
-export function createBook({ title, kind = 'livro', id: fixedId, chapterId }) {
-  const id = fixedId || uid()
+export function createBook({ title, kind = 'livro' }) {
+  const id = uid()
   const n = Object.keys(maps.books.toJSON()).length
   wsDoc.transact(() => {
     putItem(maps.books, id, { title: title || 'Sem título', kind, color: COVERS[n % COVERS.length], createdAt: Date.now(), archived: false })
-    createChapter(id, kind === 'livro' ? 'Capítulo 1' : 'Nota 1', chapterId)
+    createChapter(id, kind === 'livro' ? 'Capítulo 1' : 'Nota 1')
   })
   return id
 }
 
 export function chaptersOf(chapters, bookId) {
-  return Object.values(chapters).filter((c) => c.bookId === bookId && !c.deleted).sort((a, b) => a.order - b.order)
+  return Object.values(chapters).filter((c) => c.bookId === bookId && !c.deleted).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1))
 }
 
-export function createChapter(bookId, title, fixedId) {
-  const id = fixedId || uid()
+export function createChapter(bookId, title) {
+  const id = uid()
   const list = chaptersOf(maps.chapters.toJSON(), bookId)
   const order = list.length ? list[list.length - 1].order + 1 : 1
   putItem(maps.chapters, id, { bookId, title: title || `Capítulo ${list.length + 1}`, order, status: 'rascunho', words: 0, chars: 0, tags: {}, mentions: {}, createdAt: Date.now() })
@@ -114,10 +145,9 @@ export function moveChapter(bookId, id, dir) {
   const i = list.findIndex((c) => c.id === id)
   const j = i + dir
   if (i < 0 || j < 0 || j >= list.length) return
-  wsDoc.transact(() => {
-    putItem(maps.chapters, list[i].id, { order: list[j].order })
-    putItem(maps.chapters, list[j].id, { order: list[i].order })
-  })
+  ;[list[i], list[j]] = [list[j], list[i]]
+  // renumera tudo: dois aparelhos podem ter deixado capítulos com a mesma posição
+  wsDoc.transact(() => list.forEach((c, k) => putItem(maps.chapters, c.id, { order: k + 1 })))
 }
 
 export function createCharacter(bookId, name) {
@@ -146,13 +176,13 @@ export function toggleChapterKeyword(chapterId, kwId) {
 }
 
 // Inserir um capítulo logo depois de outro (para "dividir")
-export function createChapterAfter(bookId, afterId, title) {
+export function createChapterAfter(bookId, afterId, title, extra = {}) {
   const list = chaptersOf(maps.chapters.toJSON(), bookId)
   const i = list.findIndex((c) => c.id === afterId)
   const cur = list[i], next = list[i + 1]
   const order = next ? (cur.order + next.order) / 2 : cur.order + 1
   const id = uid()
-  putItem(maps.chapters, id, { bookId, title, order, status: 'rascunho', words: 0, chars: 0, tags: {}, mentions: {}, createdAt: Date.now() })
+  putItem(maps.chapters, id, { bookId, title, order, status: 'rascunho', words: 0, chars: 0, tags: {}, mentions: {}, createdAt: Date.now(), ...extra })
   return id
 }
 
@@ -196,3 +226,47 @@ export function useLocal(key, initial) {
 }
 
 export { Y }
+
+// Pede ao navegador para não apagar os textos quando faltar espaço no aparelho
+try { navigator.storage?.persist?.() } catch {}
+
+// ---------- baixar tudo em segundo plano ----------
+// Depois do índice, traz cada capítulo para o aparelho (para ler e escrever sem internet) e envia o que ficou pendente.
+const pulledAt = new Map() // capítulo -> updatedAt de quando foi baixado
+let running = null
+function prefetch() {
+  if (running || !cloud.col || !navigator.onLine) return running
+  running = (async () => {
+    await cloud.confirmed('ws', 30000)
+    const names = pendingDocs().filter((n) => n !== 'ws')
+    const chs = Object.values(maps.chapters.toJSON()).filter((c) => !c.id.startsWith('ini-' + deviceId) || maps.chapters.v[c.id])
+      .sort((a, b) => !!a.deleted - !!b.deleted || (b.updatedAt || 0) - (a.updatedAt || 0))
+    for (const c of chs) if (pulledAt.get(c.id) !== (c.updatedAt || 0) && !names.includes('c:' + c.id)) names.push('c:' + c.id)
+    let left = names.length
+    setDownloading(left)
+    const next = async () => {
+      while (names.length && cloud.col && navigator.onLine) {
+        const n = names.shift()
+        const had = cloud.isConfirmed(n)
+        const d = openDoc(n)
+        await d.ready
+        const okNow = had ? await cloud.sync(n).then(() => true, () => false) : await cloud.confirmed(n)
+        if (okNow && n.startsWith('c:')) {
+          const at = maps.chapters.get(n.slice(2))?.updatedAt || 0
+          // mexido agora mesmo em outro aparelho: o fim do texto pode ainda estar a caminho, confere de novo
+          if (Date.now() - at < 20000) prefetchSoon(20000); else pulledAt.set(n.slice(2), at)
+        }
+        setDownloading(--left)
+      }
+    }
+    await Promise.all([next(), next(), next()])
+  })().catch(() => {}).finally(() => { setDownloading(0); running = null })
+  return running
+}
+let later = null
+const prefetchSoon = (ms) => { clearTimeout(later); later = setTimeout(prefetch, ms) }
+cloud.onStart = () => prefetchSoon(300)
+cloud.onResume = () => prefetchSoon(1500)
+// outro aparelho mexeu em algum capítulo: baixa de novo só ele
+wsDoc.on('update', (_u, origin) => { if (origin === 'cloud') prefetchSoon(1500) })
+if (cloud.col) prefetchSoon(300)
