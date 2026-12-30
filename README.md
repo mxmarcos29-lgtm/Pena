@@ -47,6 +47,8 @@ O APK é assinado com uma chave fixa guardada nos segredos do repositório (`AND
 
 ## Rodar no computador (desenvolvimento)
 
+No Windows, com o [Node.js](https://nodejs.org) instalado, dê dois cliques em `Abrir Pena.bat`: ele prepara tudo e abre o Pena no navegador. Os textos desse modo ficam no navegador, separados dos do app instalado; para ver os mesmos nos dois, entre com a sua conta em Ajustes.
+
 ```bash
 npm install
 npm run dev        # navegador, em http://localhost:5173
