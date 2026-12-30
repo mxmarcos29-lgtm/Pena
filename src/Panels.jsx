@@ -360,7 +360,8 @@ function Versions({ editor, chapter, toast }) {
   const restore = async (v) => {
     const json = await versionContent(v)
     await saveVersion(chapter.id, editor.getJSON(), { label: 'Antes de restaurar', words: words() })
-    editor.chain().setMeta('naoContar', true).setContent(json).run()
+    // o "true" avisa o editor da troca: sem ele, o total não mudava e o texto restaurado entrava como escrito hoje
+    editor.chain().setMeta('naoContar', true).setContent(json, true).run()
     setConfirm(null); toast('Versão restaurada. A anterior ficou salva.')
   }
   return (

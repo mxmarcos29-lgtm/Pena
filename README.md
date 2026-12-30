@@ -85,7 +85,7 @@ Com o app compilado (`npm run build && npx vite preview --port 4173`), rode os a
 - `r1_nuvem.py`: sincronização contra uma nuvem simulada com os limites reais (dois aparelhos, offline, capítulo gigante)
 - `r2_escrita.py`: fluxo de escrita, versões, backup, exportação, duas abas
 - `r4_contas.py`: troca de conta no mesmo aparelho (usa `npx vite --port 5173`)
-- `teste_*.py`: diálogo, estilos, metas, revisão, teclado de celular, capítulo longo
+- `teste_*.py`: diálogo, estilos, metas, revisão, teclado de celular, capítulo longo, restaurar versão
 
 ## Direitos
 
